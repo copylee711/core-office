@@ -1,7 +1,20 @@
 <script setup lang="ts">
 import {pageLabel, parseSections, resolvedSection, type SectionOverride} from "./pageNumbers"
 import PaperTools from './PaperTools.vue'
-import {definition,headingKeys,indexPaper,paintPaper,identity,paperDOM,type Target,type PageNote,type HKey} from './paper'
+import {
+  definition,
+  headingKeys,
+  indexPaper,
+  paintPaper,
+  identity,
+  paperDOM,
+  parseCustomStyles,
+  computeHeadingNumbers,
+  type CustomStyle,
+  type Target,
+  type PageNote,
+  type HKey,
+} from './paper'
 import { shallowRef, ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import InsertTools from './InsertTools.vue'
 import { linearMath, renderMath } from './equation'
@@ -426,15 +439,63 @@ function findMatchRanges(
 }
 function cursorDecorations(s: EditorState) {
   const out: Decoration[] = []
-  s.doc.forEach((node,pos)=>{
-    const k=node.attrs.style as HKey
-    if(!headingKeys.includes(k))return
-    const [font,size,color,bold,align,before,after,,indent,italic,spacing]=definition(word.layout,k)
-    const a=node.attrs
-    const css=[`font-family:"${font}"`,`font-size:${size}pt`,`color:${color}`,`font-weight:${bold==='1'?700:400}`,
-      !a.line&&'line-height:'+spacing,'font-style:'+(italic==='1'?'italic':'normal'),
-      !a.align&&'text-align:' +align,!a.before&&'padding-top:'+before+'pt',!a.after&&'padding-bottom:'+after+'pt',!a.indent&&'padding-left:'+indent+'pt']
-    out.push(Decoration.node(pos,pos+node.nodeSize,{style:css.filter(Boolean).join(';')}))
+  const customMap = new Map(parseCustomStyles(word.layout).map((c) => [c.id, c]))
+  const autoNums = computeHeadingNumbers(s.doc, word.layout)
+  s.doc.forEach((node, pos) => {
+    const k = String(node.attrs.style || '')
+    if (headingKeys.includes(k as HKey)) {
+      const [font, size, color, bold, align, before, after, , indent, italic, spacing] = definition(
+        word.layout,
+        k as HKey,
+      )
+      const a = node.attrs
+      const css = [
+        `font-family:"${font}"`,
+        `font-size:${size}pt`,
+        `color:${color}`,
+        `font-weight:${bold === '1' ? 700 : 400}`,
+        !a.line && 'line-height:' + spacing,
+        'font-style:' + (italic === '1' ? 'italic' : 'normal'),
+        !a.align && 'text-align:' + align,
+        !a.before && 'padding-top:' + before + 'pt',
+        !a.after && 'padding-bottom:' + after + 'pt',
+        !a.indent && 'padding-left:' + indent + 'pt',
+      ]
+      out.push(Decoration.node(pos, pos + node.nodeSize, { style: css.filter(Boolean).join(';') }))
+      const numPrefix = autoNums.get(pos)
+      if (numPrefix) {
+        out.push(
+          Decoration.widget(
+            pos + 1,
+            () => {
+              const sp = document.createElement('span')
+              sp.className = 'heading-auto-num'
+              sp.textContent = numPrefix
+              return sp
+            },
+            { side: -1, ignoreSelection: true, key: 'hnum-' + pos + '-' + numPrefix },
+          ),
+        )
+      }
+      return
+    }
+    const cs = customMap.get(k)
+    if (cs) {
+      const a = node.attrs
+      const css = [
+        cs.font && `font-family:"${cs.font}"`,
+        cs.size && `font-size:${cs.size}pt`,
+        cs.color && `color:${cs.color}`,
+        cs.bold && `font-weight:${cs.bold === '1' ? 700 : 400}`,
+        cs.italic && `font-style:${cs.italic === '1' ? 'italic' : 'normal'}`,
+        !a.align && cs.align && 'text-align:' + cs.align,
+        !a.before && cs.before && 'padding-top:' + cs.before + 'pt',
+        !a.after && cs.after && 'padding-bottom:' + cs.after + 'pt',
+        !a.indent && cs.indent && 'padding-left:' + cs.indent + 'pt',
+        !a.line && cs.line && 'line-height:' + cs.line,
+      ]
+      out.push(Decoration.node(pos, pos + node.nodeSize, { style: css.filter(Boolean).join(';') }))
+    }
   })
   const map = offsets(s.doc)
   // Table vertical merge interior borders and ephemeral drag-selected rectangle.
@@ -624,11 +685,81 @@ function closePaper(){
  paperSession.value=undefined
  nextTick(()=>view.focus())
 }
+function evaluateFieldExpr(expr: string): string {
+  if (expr === 'DATE')
+    return new Date().toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
+  if (expr === 'NUMPAGES') return String(word.pages)
+  if (expr === 'NUMWORDS') return String(word.stats.chars)
+  if (expr === 'TITLE' || expr === 'FILENAME') return get('name') || 'Untitled'
+  if (expr === 'AUTHOR') return actor.value.name || '作者'
+  return expr
+}
+function updateAllFields() {
+  if (!view || view.isDestroyed) return
+  if (!readonly.value) {
+    const s = view.state
+    const tr = s.tr
+    s.doc.descendants((n, pos) => {
+      if (n.type.name !== 'paper') return
+      const data: string[] = JSON.parse(n.attrs.paper)
+      if (data[0] === 'field' && data[4] !== '1') {
+        const fresh = evaluateFieldExpr(data[2])
+        if (data[3] !== fresh) {
+          tr.setNodeMarkup(pos, undefined, {
+            paper: JSON.stringify(['field', data[1], data[2], fresh, data[4] || '0']),
+          })
+        }
+      }
+    })
+    if (tr.docChanged) view.dispatch(tr.setMeta('immediate', true))
+  }
+  refreshOutline()
+  layout()
+}
+function paintCitations() {
+  if (!view || view.isDestroyed) return
+  const numeric = word.layout.citeStyle === 'numeric'
+  const order = new Map<string, number>()
+  view.state.doc.descendants((n, pos) => {
+    if (n.type.name !== 'cite') return
+    const el = view.nodeDOM(pos) as HTMLElement | null
+    if (!el) return
+    const raw = String(n.attrs.cite)
+    if (numeric) {
+      if (!order.has(raw)) order.set(raw, order.size + 1)
+      el.textContent = `[${order.get(raw)}]`
+    } else {
+      const [author, , year] = JSON.parse(raw)
+      el.textContent = `（${author}，${year}）`
+    }
+  })
+}
 function paperAction(action:string,pos=-1){
  const s=view.state
- if(action==='tocUpdate'){layout();return}
- if(action==='note'||action==='endnote'||action==='bookmark'){openPaper(action,pos);return}
+ if(action==='tocUpdate'){updateAllFields();return}
+ if(action==='note'||action==='endnote'||action==='bookmark'||action==='field'){openPaper(action,pos);return}
  if(readonly.value)return
+ if(action==='fieldLock'||action==='fieldUnlock'){
+  const n=s.doc.nodeAt(pos)
+  if(n?.type.name==='paper'){
+   const d=JSON.parse(n.attrs.paper)
+   if(d[0]==='field'){
+    d[4]=action==='fieldLock'?'1':'0'
+    view.dispatch(s.tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify(d)}).setMeta('immediate',true))
+   }
+  }
+  return
+ }
+ if(action==='fieldUnlink'){
+  const n=s.doc.nodeAt(pos)
+  if(n?.type.name==='paper'){
+   const d=JSON.parse(n.attrs.paper)
+   const domEl=view.nodeDOM(pos) as HTMLElement|null
+   const txt=d[0]==='field'?(d[3]||d[2]):(domEl?.textContent||'')
+   if(txt)view.dispatch(s.tr.replaceWith(pos,pos+1,schema.text(txt)).setMeta('immediate',true))
+  }
+  return
+ }
  if(action==='tocDelete'){
   const $at=s.doc.resolve(pos)
   const tr=$at.depth===1&&$at.parent.content.size===1?s.tr.delete($at.before(),$at.after()):s.tr.delete(pos,pos+1)
@@ -646,9 +777,78 @@ function commitPaper(values:string[],remove=false){
  const tr=s.tr
  const atom=(data:string[])=>schema.nodes.paper.create({paper:JSON.stringify(data)})
  if(kind==='style'){
+  if(values[0]==='saveCustomStyle'){
+   const cs=JSON.parse(values[1]) as CustomStyle
+   const list=parseCustomStyles(word.layout)
+   const idx=list.findIndex(x=>x.id===cs.id)
+   if(idx>=0)list[idx]=cs
+   else list.push(cs)
+   word.layout.customStyles=JSON.stringify(list)
+   decorate();refreshOutline();saveLocal(true);layout()
+   closePaper();return
+  }
+  if(values[0]==='deleteCustomStyle'){
+   const delId=values[1]
+   const list=parseCustomStyles(word.layout).filter(x=>x.id!==delId)
+   if(list.length)word.layout.customStyles=JSON.stringify(list)
+   else delete word.layout.customStyles
+   s.doc.descendants((n,p)=>{
+    if(n.isTextblock&&n.attrs.style===delId)tr.setNodeMarkup(p,undefined,{...n.attrs,style:''})
+   })
+   if(tr.docChanged)view.dispatch(tr.setMeta('immediate',true))
+   else saveLocal(true)
+   decorate();refreshOutline();layout()
+   closePaper();return
+  }
   const key=values[0] as HKey
   word.layout[key]=JSON.stringify(values.slice(1))
   decorate();refreshOutline();saveLocal(true);layout()
+  closePaper();return
+ }
+ if(kind==='noteOptions'){
+  if(values[0]==='convertAllNotes'){
+   const mode=values[1]
+   s.doc.descendants((n,p)=>{
+    if(n.type.name!=='paper')return
+    const d=JSON.parse(n.attrs.paper)
+    if(mode==='fnToEn'&&d[0]==='note')tr.setNodeMarkup(p,undefined,{paper:JSON.stringify(['endnote',d[1],d[2]])})
+    else if(mode==='enToFn'&&d[0]==='endnote')tr.setNodeMarkup(p,undefined,{paper:JSON.stringify(['note',d[1],d[2]])})
+    else if(mode==='swap'&&(d[0]==='note'||d[0]==='endnote'))
+     tr.setNodeMarkup(p,undefined,{paper:JSON.stringify([d[0]==='note'?'endnote':'note',d[1],d[2]])})
+   })
+   if(tr.docChanged)view.dispatch(tr.setMeta('immediate',true))
+   closePaper();return
+  }
+  const [,fnF,fnS,enF,enS]=values
+  if(fnF&&fnF!=='decimal')word.layout.fnFmt=fnF; else delete word.layout.fnFmt
+  if(fnS&&fnS!=='1')word.layout.fnStart=fnS; else delete word.layout.fnStart
+  if(enF&&enF!=='lowerRoman')word.layout.enFmt=enF; else delete word.layout.enFmt
+  if(enS&&enS!=='1')word.layout.enStart=enS; else delete word.layout.enStart
+  saveLocal(true);layout()
+  closePaper();return
+ }
+ if((kind==='note'||kind==='endnote')&&values[0]==='convertSingleNote'&&pos>=0){
+  const n=s.doc.nodeAt(pos)
+  if(n?.type.name==='paper'){
+   const d=JSON.parse(n.attrs.paper)
+   const nextKind=d[0]==='note'?'endnote':'note'
+   tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify([nextKind,d[1],d[2]])})
+   view.dispatch(tr.setMeta('immediate',true))
+  }
+  closePaper();return
+ }
+ if(kind==='field'){
+  if(values[0]==='unlinkField'&&pos>=0){
+   paperAction('fieldUnlink',pos)
+   closePaper();return
+  }
+  const expr=values[1]
+  const locked=values[2]==='1'?'1':'0'
+  const cached=pos>=0&&locked==='1'&&session.initial[2]===expr&&session.initial[3]?session.initial[3]:evaluateFieldExpr(expr)
+  const payload=['field',session.initial[1]||identity(),expr,cached,locked]
+  if(pos>=0)tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify(payload)})
+  else tr.insert(s.selection.to,atom(payload))
+  view.dispatch(tr.setMeta('immediate',true).scrollIntoView())
   closePaper();return
  }
  if(kind==='bookmark'){
@@ -715,7 +915,13 @@ function handlePaperClick(e:MouseEvent){
  else if(el.classList.contains('paper-note'))paperAction('note',pos)
  else if(el.classList.contains('paper-endnote'))paperAction('endnote',pos)
  else if(el.classList.contains('paper-bookmark'))paperAction('bookmark',pos)
- else if(el.classList.contains('paper-ref'))paperAction('ref',pos)
+ else if(el.classList.contains('paper-field')&&el.classList.contains('paper-field')) {
+  if(el.classList.contains('paper-ref'))paperAction('ref',pos)
+  else if(el.dataset.pos!==undefined){
+   const n=view.state.doc.nodeAt(pos)
+   if(n?.type.name==='paper'&&JSON.parse(n.attrs.paper)[0]==='field')paperAction('field',pos)
+  }
+ }
 }
 function reserveNotes(notes:PageNote[]){
  const heights:number[]=[]
@@ -737,7 +943,7 @@ function layout() {
     if (!view || view.isDestroyed || view.composing) return
     const top = root.value!.scrollTop
     const index=indexPaper(view.state.doc,word.layout)
-    const provisional=paintPaper(view,word.layout,word.pages,false,index)
+    const provisional=paintPaper(view,word.layout,word.pages,false,index,word.showFieldCodes,word.fieldShading)
     let reserves=reserveNotes(paperNotes.value.length?paperNotes.value:provisional)
     for(let pass=0;pass<5;pass++){
       const flow=paginate(view,word.layout,reserves)
@@ -745,12 +951,13 @@ function layout() {
       word.pages=flow.pages
       pageSections.value=flow.pageSections
       decorate()
-      const notes=paintPaper(view,word.layout,word.pages,true,index)
+      const notes=paintPaper(view,word.layout,word.pages,true,index,word.showFieldCodes,word.fieldShading)
       paperNotes.value=notes
       const next=reserveNotes(notes)
       if(JSON.stringify(reserves)===JSON.stringify(next))break
       reserves=next
     }
+    paintCitations()
     root.value!.scrollTop = top
     pageNumber()
     positionLink()
@@ -967,6 +1174,7 @@ function refreshOutline() {
   const s = view.state
   const map = offsets(s.doc)
   const list: HeadingItem[] = []
+  const autoNums = computeHeadingNumbers(s.doc, word.layout)
   let paragraphs = 0
   let secCount = 1
   s.doc.forEach((node, pos) => {
@@ -976,9 +1184,10 @@ function refreshOutline() {
       const st = String(node.attrs.style || '')
       const level=headingKeys.includes(st as HKey)?Number(definition(word.layout,st as HKey)[7]):0
       if (level) {
+        const prefix = autoNums.get(pos) || ''
         list.push({
           level,
-          text: node.textContent.trim() || '（空标题）',
+          text: prefix + (node.textContent.trim() || '（空标题）'),
           offset: map.index(pos + 1),
         })
       }
@@ -2765,12 +2974,25 @@ function applyTool(key:string,value:string) {
   }
   const tr=s.tr
   if(key==='bibliography'){
+    const isAuthorYear=word.layout.citeStyle==='author-year'
     const items=toolSources.value.map((source,i)=>{
       const [author,title,year,publisher]=JSON.parse(source)
-      const label='['+(i+1)+'] '+[author,title,publisher,year].filter(Boolean).join('. ')+'.'
+      const label=isAuthorYear
+        ? `${author} (${year}). ${[title,publisher].filter(Boolean).join('. ')}.`
+        : '['+(i+1)+'] '+[author,title,publisher,year].filter(Boolean).join('. ')+'.'
       return schema.nodes.paragraph.create(null,schema.text(label))
     })
-    tr.insert(s.doc.content.size,[schema.nodes.paragraph.create({style:'h2'},schema.text('参考文献')),...items])
+    // Replace existing trailing 参考文献 section if present so style switches stay clean.
+    let replaceFrom=-1
+    let scan=0
+    for(let i=0;i<s.doc.childCount;i++){
+      const ch=s.doc.child(i)
+      if(ch.isTextblock&&ch.attrs.style==='h2'&&ch.textContent.trim()==='参考文献'){replaceFrom=scan;break}
+      scan+=ch.nodeSize
+    }
+    const bibNodes=[schema.nodes.paragraph.create({style:'h2'},schema.text('参考文献')),...items]
+    if(replaceFrom>=0)tr.replaceWith(replaceFrom,s.doc.content.size,bibNodes)
+    else tr.insert(s.doc.content.size,bibNodes)
     tr.setSelection(TextSelection.atEnd(tr.doc))
   } else if(key==='citeAll' && initialTool.value){
     s.doc.descendants((node,pos)=>{
@@ -3398,6 +3620,8 @@ async function run(k: string, v = '') {
       | 'colGap'
       | 'colRule'
       | 'tabStop'
+      | 'headingNum'
+      | 'citeStyle'
     const pv = v.slice(eq + 1)
     if (pv && !(pk === 'cols' && pv === '1')) word.layout[pk] = pv
     else delete word.layout[pk]
@@ -3420,8 +3644,12 @@ async function run(k: string, v = '') {
         'footerFirst',
         'headerEven',
         'footerEven',
+        'headingNum',
+        'citeStyle',
       ].includes(pk),
     )
+    if (pk === 'headingNum') refreshOutline()
+    if (pk === 'citeStyle') nextTick(paintCitations)
     nextTick(layout)
     return
   }
@@ -3458,9 +3686,13 @@ async function run(k: string, v = '') {
     openPaper('tof')
     return
   }
-  if(k==='modifyStyle'){openPaper('style',-1,v||(/^h[1-6]$/.test(word.attrs.style)?word.attrs.style:'h1'));return}
+  if(k==='modifyStyle'){openPaper('style',-1,v||(/^(?:h[1-6]|cs_[a-z0-9]{1,12})$/.test(word.attrs.style)?word.attrs.style:'h1'));return}
+  if(k==='noteOptions'){openPaper('noteOptions');return}
+  if(k==='insertField'){openPaper('field');return}
+  if(k==='toggleFieldCodes'){word.showFieldCodes=!word.showFieldCodes;nextTick(layout);return}
+  if(k==='toggleFieldShading'){word.fieldShading=word.fieldShading==='always'?'never':'always';nextTick(layout);return}
   if(k==='crossRef'||k==='caption'){openPaper(k==='crossRef'?'ref':'caption');return}
-  if(k==='updateFields'){refreshOutline();layout();return}
+  if(k==='updateFields'){updateAllFields();return}
   if (k === 'listStart') {
     if (readonly.value) return
     const s = view.state
@@ -3742,9 +3974,16 @@ function openContextMenu(e: MouseEvent) {
     }else if(field.classList.contains('paper-bookmark'))item('管理书签…','bookmark')
     else if(field.classList.contains('paper-note'))item(readonly.value?'查看脚注':'编辑脚注…','note')
     else if(field.classList.contains('paper-endnote'))item(readonly.value?'查看尾注':'编辑尾注…','endnote')
-    else{
+    else if(view.state.doc.nodeAt(pos)?.type.name==='paper'&&JSON.parse(view.state.doc.nodeAt(pos)!.attrs.paper)[0]==='field'){
+      const fdata=JSON.parse(view.state.doc.nodeAt(pos)!.attrs.paper)
+      item('更新域','tocUpdate')
+      item('编辑域…','field',true)
+      item(fdata[4]==='1'?'解锁域':'锁定域',fdata[4]==='1'?'fieldUnlock':'fieldLock',true)
+      item('解除域链接（转为纯文本）','fieldUnlink',true)
+    }else{
       item('更新域','tocUpdate')
       item('编辑交叉引用…','ref',true)
+      item('解除域链接（转为纯文本）','fieldUnlink',true)
     }
     ctxMenu.value={x:e.clientX,y:e.clientY,items}
     return
@@ -4021,7 +4260,8 @@ onMounted(() => {
       plugins: [
         keymap({
           'Mod-Alt-f':()=>{if(!readonly.value)openPaper('note');return true},
-          F9:()=>{refreshOutline();layout();return true},
+          F9:()=>{updateAllFields();return true},
+          'Alt-F9':()=>{word.showFieldCodes=!word.showFieldCodes;nextTick(layout);return true},
           'Alt-=': () => { openInsertTool('math'); return true },
           'Mod-b': command('bold'),
           'Mod-l': paragraphShortcut('align', 'left'),

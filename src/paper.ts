@@ -4,6 +4,87 @@ import { pageLabel } from './pageNumbers'
 import type { Layout } from './wordModel'
 
 export type HKey = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+export type CustomStyle = {
+  id: string
+  name: string
+  font?: string
+  size?: string
+  color?: string
+  bold?: string
+  italic?: string
+  align?: string
+  before?: string
+  after?: string
+  indent?: string
+  line?: string
+}
+export function parseCustomStyles(page: Layout): CustomStyle[] {
+  if (!page.customStyles) return []
+  try {
+    const arr = JSON.parse(page.customStyles)
+    return Array.isArray(arr) ? arr : []
+  } catch {
+    return []
+  }
+}
+export function customStyleCSS(cs: CustomStyle) {
+  return {
+    fontFamily: cs.font || '等线',
+    fontSize: (cs.size || '10.5') + 'pt',
+    color: cs.color || '#111111',
+    fontWeight: cs.bold === '1' ? '700' : '400',
+    fontStyle: cs.italic === '1' ? 'italic' : 'normal',
+    textAlign: (cs.align || 'left') as 'left' | 'right' | 'center' | 'justify',
+    paddingTop: (cs.before || '0') + 'pt',
+    paddingBottom: (cs.after || '0') + 'pt',
+    paddingLeft: (cs.indent || '0') + 'pt',
+    lineHeight: cs.line || '1.5',
+  }
+}
+export function formatNoteNumber(n: number, fmt: string): string {
+  const num = Math.max(1, Math.floor(n))
+  if (fmt === 'lowerRoman') return romanLower(num)
+  if (fmt === 'upperRoman') return romanLower(num).toUpperCase()
+  if (fmt === 'lowerLetter') {
+    let x = num
+    let out = ''
+    while (x > 0) {
+      x--
+      out = String.fromCharCode(97 + (x % 26)) + out
+      x = Math.floor(x / 26)
+    }
+    return out
+  }
+  return String(num)
+}
+export function computeHeadingNumbers(doc: PMNode, page: Layout): Map<number, string> {
+  const mode = page.headingNum || ''
+  const out = new Map<number, string>()
+  if (!mode) return out
+  const counters = [0, 0, 0, 0, 0, 0]
+  doc.forEach((node, pos) => {
+    if (!node.isTextblock) return
+    const key = node.attrs.style as HKey
+    if (!headingKeys.includes(key)) return
+    const lvl = Number(definition(page, key)[7])
+    if (lvl < 1 || lvl > 6) return
+    counters[lvl - 1]++
+    for (let i = lvl; i < 6; i++) counters[i] = 0
+    if (mode === 'decimal') {
+      out.set(pos, counters.slice(0, lvl).join('.') + ' ')
+    } else if (mode === 'chapter') {
+      out.set(
+        pos,
+        lvl === 1 ? `第${counters[0]}章 ` : counters.slice(0, lvl).join('.') + ' ',
+      )
+    } else if (mode === 'roman') {
+      if (lvl === 1) out.set(pos, romanLower(counters[0]).toUpperCase() + '. ')
+      else if (lvl === 2) out.set(pos, formatNoteNumber(counters[1], 'lowerLetter').toUpperCase() + '. ')
+      else out.set(pos, counters[lvl - 1] + '. ')
+    }
+  })
+  return out
+}
 export const headingKeys: HKey[] = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
 export function definition(page: Layout, k: HKey): string[] {
   const n = Number(k[1])
@@ -73,16 +154,23 @@ export function indexPaper(doc: PMNode, page: Layout) {
     targets: Target[] = []
   const counts: Record<string, number> = {}
   const next = (type: string) => String((counts[type] = (counts[type] || 0) + 1))
+  const autoNums = computeHeadingNumbers(doc, page)
+  const fnStart = Math.max(1, Number(page.fnStart || 1))
+  const enStart = Math.max(1, Number(page.enStart || 1))
+  const fnFmt = page.fnFmt || 'decimal'
+  const enFmt = page.enFmt || 'lowerRoman'
   doc.descendants((node, pos, parent) => {
     if (node.isTextblock && parent === doc) {
       const key = node.attrs.style
       const level = headingKeys.includes(key) ? Number(definition(page, key)[7]) : 0
-      const title = node.textContent.trim()
-      const bib = title.match(/^\[(\d+)\]\s/)
+      const rawTitle = node.textContent.trim()
+      const prefix = autoNums.get(pos) || ''
+      const title = prefix ? prefix + rawTitle : rawTitle
+      const bib = rawTitle.match(/^\[(\d+)\]\s/)
       if (level || bib || node.attrs.list === 'number') {
         const kind = level ? '标题' : bib ? '参考文献' : '编号项'
         const number = level
-          ? title.match(/^(?:第[一二三四五六七八九十百\d]+[章节]|\d+(?:\.\d+)*)/)?.[0] || ''
+          ? prefix.trim() || rawTitle.match(/^(?:第[一二三四五六七八九十百\d]+[章节]|\d+(?:\.\d+)*)/)?.[0] || ''
           : bib
             ? bib[0].trim()
             : next(kind)
@@ -97,9 +185,9 @@ export function indexPaper(doc: PMNode, page: Layout) {
       const kind = type === 'note' ? '脚注' : type === 'endnote' ? '尾注' : value
       const number =
         kind === '脚注'
-          ? next(kind)
+          ? formatNoteNumber(fnStart + Number(next(kind)) - 1, fnFmt)
           : kind === '尾注'
-            ? romanLower(Number(next(kind)))
+            ? formatNoteNumber(enStart + Number(next(kind)) - 1, enFmt)
             : kind === '公式'
               ? '(' + next(kind) + ')'
               : kind + ' ' + next(kind)
@@ -130,6 +218,8 @@ export function paintPaper(
   pages: number,
   measured: boolean,
   index: ReturnType<typeof indexPaper>,
+  showCodes = false,
+  shading: 'always' | 'never' = 'always',
 ) {
   const { targets, fields } = index
   if (!fields.length) return []
@@ -148,9 +238,25 @@ export function paintPaper(
     if (!el) continue
     const [kind, id, value, opt, links] = data
     const target = byId.get(id)
-    el.className = 'paper-field paper-' + kind
+    el.className =
+      'paper-field paper-' +
+      kind +
+      (shading === 'always' ? ' field-shaded' : '') +
+      (showCodes ? ' field-code-mode' : '')
     el.dataset.pos = String(pos)
+    if (kind === 'field') {
+      const locked = links === '1'
+      el.classList.toggle('field-locked', locked)
+      el.textContent = showCodes ? `{ ${value}${locked ? ' 🔒' : ''} }` : opt || value
+      el.title = `域代码：{ ${value} }${locked ? '（已锁定，右键解锁或解除链接）' : '（F9 更新，右键管理）'}`
+      el.tabIndex = 0
+      continue
+    }
     if (kind === 'toc' || kind === 'tof') {
+      if (showCodes) {
+        el.textContent = kind === 'tof' ? `{ TOC \\c "${id}" }` : `{ TOC \\o "1-${id}" \\u }`
+        continue
+      }
       const isTof = kind === 'tof'
       const entries = isTof
         ? targets.filter((t) => t.kind === id)
@@ -224,9 +330,11 @@ export function paintPaper(
         kind: kind === 'endnote' ? 'endnote' : 'note',
       })
     } else if (kind === 'caption') {
-      el.textContent = target?.number || ''
+      el.textContent = showCodes ? `{ SEQ ${value} \\* ARABIC }` : target?.number || ''
     } else {
-      el.textContent = target
+      el.textContent = showCodes
+        ? `{ ${value === 'page' ? 'PAGEREF' : 'REF'} ${id} }`
+        : target
         ? value === 'page'
           ? number(target.pos + (target.level ? 1 : 0))
           : value === 'number'

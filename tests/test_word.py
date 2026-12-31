@@ -1466,3 +1466,87 @@ def test_table_fit_repeat_header_and_image_page_anchor_roundtrip():
     ):
         with pytest.raises(ValueError):
             word.validate(bad)
+
+
+def test_multilevel_custom_styles_fields_notes_and_cite_style_roundtrip():
+    cs = [
+        {
+            "id": "cs_abs1",
+            "name": "摘要样式",
+            "font": "楷体",
+            "size": "12",
+            "color": "#185abd",
+            "bold": "1",
+            "italic": "0",
+            "align": "justify",
+            "before": "6",
+            "after": "6",
+            "indent": "12",
+            "line": "1.5",
+        }
+    ]
+    fld_open = json.dumps(["field", "Pfld1", "NUMWORDS", "128", "0"], ensure_ascii=False)
+    fld_locked = json.dumps(["field", "Pfld2", "DATE", "2026年12月31日", "1"], ensure_ascii=False)
+    cite1 = json.dumps(["张三", "城市交通网络", "2026", "测绘学报"], ensure_ascii=False)
+    model = {
+        "page": {
+            **word.PAGE,
+            "headingNum": "chapter",
+            "customStyles": json.dumps(cs, ensure_ascii=False),
+            "fnFmt": "upperRoman",
+            "fnStart": "3",
+            "enFmt": "decimal",
+            "enStart": "10",
+            "citeStyle": "numeric",
+        },
+        "blocks": [
+            {"style": "h1", "runs": [{"t": "绪论"}]},
+            {"style": "cs_abs1", "runs": [{"t": "这是使用自定义样式的摘要段落。"}]},
+            {
+                "runs": [
+                    {"t": "字数："},
+                    {"t": "\ufffc", "paper": fld_open},
+                    {"t": "；锁定日期："},
+                    {"t": "\ufffc", "paper": fld_locked},
+                    {"t": "；文献"},
+                    {"t": "\ufffc", "cite": cite1},
+                ]
+            },
+        ],
+    }
+    word.validate(model)
+    raw = write_docx(model)
+    with ZipFile(BytesIO(raw)) as zf:
+        dxml = zf.read("word/document.xml").decode()
+        sxml = zf.read("word/settings.xml").decode()
+        stxml = zf.read("word/styles.xml").decode()
+    assert 'w:styleId="cs_abs1"' in stxml and 'w:val="摘要样式"' in stxml
+    assert 'w:fldLock="true"' in dxml
+    assert "[1]" in dxml
+    assert "w:footnotePr" in sxml and "w:endnotePr" in sxml
+    assert 'w:name="coHeadingNum"' in sxml and 'w:name="coCiteStyle"' in sxml
+
+    restored, _ = read_docx(raw)
+    assert restored["page"]["headingNum"] == "chapter"
+    assert restored["page"]["citeStyle"] == "numeric"
+    assert restored["page"]["fnFmt"] == "upperRoman" and restored["page"]["fnStart"] == "3"
+    assert restored["page"]["enFmt"] == "decimal" and restored["page"]["enStart"] == "10"
+    restored_cs = json.loads(restored["page"]["customStyles"])
+    assert len(restored_cs) == 1 and restored_cs[0]["id"] == "cs_abs1" and restored_cs[0]["name"] == "摘要样式"
+    assert restored["blocks"][1]["style"] == "cs_abs1"
+    flds = [
+        json.loads(r["paper"])
+        for r in restored["blocks"][2]["runs"]
+        if "paper" in r and json.loads(r["paper"])[0] == "field"
+    ]
+    assert any(f[2] == "NUMWORDS" and f[3] == "128" and f[4] == "0" for f in flds)
+    assert any(f[2] == "DATE" and f[3] == "2026年12月31日" and f[4] == "1" for f in flds)
+
+    # Reject invalid field code or bad custom style ID.
+    for bad in (
+        {"page": {**word.PAGE, "headingNum": "bad"}, "blocks": [{"runs": [{"t": "x"}]}]},
+        {"page": word.PAGE.copy(), "blocks": [{"runs": [{"t": "\ufffc", "paper": json.dumps(["field", "Pf1", "EVAL", "1", "0"])}]}]},
+        {"page": {**word.PAGE, "customStyles": json.dumps([{"id": "bad_id", "name": "x"}])}, "blocks": [{"runs": [{"t": "x"}]}]},
+    ):
+        with pytest.raises(ValueError):
+            word.validate(bad)

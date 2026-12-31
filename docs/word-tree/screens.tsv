@@ -88,3 +88,7 @@ H28	Core	高级查找替换与定位窗格宽屏	advanced-goto-1440.png
 H28	Core	高级查找替换与定位窗格窄屏	advanced-goto-390.png
 T15 T16 I12	Core	跨页重复表头固定列宽与图片页面固定宽屏	advanced-table-header-1440.png
 T15 T16 I12	Core	跨页重复表头固定列宽与图片页面固定窄屏	advanced-table-header-390.png
+C07 C08 H24	Core	多级标题编号与域代码切换宽屏	academic-fields-codes-1440.png
+C07 C08 H24	Core	多级标题编号与域代码切换窄屏	academic-fields-codes-390.png
+H26 C13 C15	Core	自定义样式注释互换与引文制式切换宽屏	academic-styles-cites-1440.png
+H26 C13 C15	Core	自定义样式注释互换与引文制式切换窄屏	academic-styles-cites-390.png

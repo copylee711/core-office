@@ -80,6 +80,8 @@ L08/B03/N12 运行 `npm run accept -- --section-cases` 在 1440×900 与 390×84
 
 T15/T16/I12/H28 运行 `npm run accept -- --advanced-edit-cases` 在 1440×900 与 390×844 完成双端回归：高级查找替换（特殊字符 `^p`/`^t`/`^#`/`^$`、正则、仅所选内容替换）与多目标定位（页/节/标题/书签/表格/脚注/尾注），浮动图片“随文字移动”与“在页面上固定位置”切换（保留当前坐标且前插段落不位移，`wp:positionV/@relativeFrom="page"` 往返），表格自动调整（内容/窗口/固定列宽，`w:tblLayout` + `w:tblW` 往返）与跨页重复表头（纯装饰克隆不污染正文与选区，`w:tblHeader` 往返），并导出 `output/playwright/advanced-edit.docx` 验证往返一致。`tests/test_word.py::test_table_fit_repeat_header_and_image_page_anchor_roundtrip` 已覆盖边界与往返。
 
+H24/H26/C07/C08/C13/C15 运行 `npm run accept -- --academic-cases` 在 1440×900 与 390×844 完成双端回归：多级标题自动编号（`1 / 1.1`、`第1章 / 1.1`、`I. / A.`）联动画布、大纲与目录，自定义段落样式新建/重命名/重定义/删除与应用（`w:style customStyle` 往返），域插入与代码/结果分离存储、`Alt+F9` 切换域代码、锁定域（`w:fldLock="true"`）防更新与解除链接转纯文本，脚注/尾注单条与单事务批量互换及编号格式/起始值（`w:footnotePr`/`w:endnotePr` 往返），以及文献作者-年份制与顺序编码制 `[1]` 切换与文末参考文献同步更新，并导出 `output/playwright/academic-edited.docx` 验证往返一致。`tests/test_word.py::test_multilevel_custom_styles_fields_notes_and_cite_style_roundtrip` 已覆盖边界与往返。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题

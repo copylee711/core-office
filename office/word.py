@@ -38,6 +38,13 @@ PAGE_OPT = {
     "colRule",
     "tabStop",
     "sections",
+    "headingNum",
+    "customStyles",
+    "fnFmt",
+    "enFmt",
+    "fnStart",
+    "enStart",
+    "citeStyle",
 }
 PARA = {
     "anchor": r"[A-Za-z][A-Za-z0-9_]{0,35}",
@@ -48,7 +55,7 @@ PARA = {
     "tblFit": r"window|content|fixed",
     "tblHeader": "1",
     "align": "left|right|center|justify",
-    "style": "h[1-6]|compact|quote",
+    "style": r"h[1-6]|compact|quote|cs_[a-z0-9]{1,12}",
     "list": "bullet|number",
     "listStyle": "disc|circle|square|decimal|alpha|roman|cjk",
     "listStart": r"[1-9]\d{0,3}",
@@ -235,6 +242,13 @@ def validate_paper(value):
             and re.fullmatch(r"[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]{0,39}", text)
             and not re.match(r"^(?:Ch|Cc|Cn|Ce|Cf|Cb|Ct|Cg)", text)
         )
+    elif kind == "field":
+        require(
+            text in ("DATE", "NUMPAGES", "NUMWORDS", "TITLE", "FILENAME", "AUTHOR")
+            and len(opts) == 2
+            and len(opts[0]) <= 300
+            and opts[1] in ("0", "1")
+        )
     else:
         require(
             kind == "ref"
@@ -379,6 +393,68 @@ def validate(model):
                                         r"(top|bottom)-(left|center|right)", sv
                                     )
                                 )
+            elif k == "headingNum":
+                require(v in ("", "decimal", "chapter", "roman"))
+            elif k in ("fnFmt", "enFmt"):
+                require(v in ("", "decimal", "lowerRoman", "upperRoman", "lowerLetter"))
+            elif k in ("fnStart", "enStart"):
+                require(not v or (re.fullmatch(r"[1-9]\d{0,2}", v) and int(v) <= 999))
+            elif k == "citeStyle":
+                require(v in ("", "author-year", "numeric"))
+            elif k == "customStyles":
+                try:
+                    cstyles = json.loads(v)
+                except (ValueError, RecursionError):
+                    raise ValueError("自定义样式格式无效") from None
+                require(isinstance(cstyles, list) and len(cstyles) <= 16)
+                seen_cs = set()
+                for cs in cstyles:
+                    require(
+                        isinstance(cs, dict)
+                        and set(cs)
+                        <= {
+                            "id",
+                            "name",
+                            "font",
+                            "size",
+                            "color",
+                            "bold",
+                            "italic",
+                            "align",
+                            "before",
+                            "after",
+                            "indent",
+                            "line",
+                        }
+                    )
+                    cid = cs.get("id", "")
+                    cname = cs.get("name", "")
+                    require(
+                        isinstance(cid, str)
+                        and re.fullmatch(r"cs_[a-z0-9]{1,12}", cid)
+                        and cid not in seen_cs
+                        and isinstance(cname, str)
+                        and 0 < len(cname.strip()) <= 40
+                        and not re.search(r"[\x00-\x1f]", cname)
+                    )
+                    seen_cs.add(cid)
+                    if cs.get("font"):
+                        require(re.fullmatch(RUN["font"], cs["font"]))
+                    if cs.get("size"):
+                        require(re.fullmatch(RUN["size"], cs["size"]))
+                    if cs.get("color"):
+                        require(re.fullmatch(r"#[0-9a-fA-F]{6}", cs["color"]))
+                    if cs.get("bold"):
+                        require(cs["bold"] in ("0", "1"))
+                    if cs.get("italic"):
+                        require(cs["italic"] in ("0", "1"))
+                    if cs.get("align"):
+                        require(cs["align"] in ("left", "center", "right", "justify"))
+                    for spk in ("before", "after", "indent"):
+                        if cs.get(spk):
+                            require(re.fullmatch(r"\d{1,3}", cs[spk]) and int(cs[spk]) <= 120)
+                    if cs.get("line"):
+                        require(cs["line"] in ("1", "1.15", "1.5", "2"))
     require(
         pg["w"] - pg["left"] - pg["right"] >= 200
         and pg["h"] - pg["top"] - pg["bottom"] >= 240

@@ -160,11 +160,15 @@ FLOW = {
 }
 
 
-def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
+def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None, custom_style_ids=None):
     attrs = {"anchor": paper.anchors[p._p]} if p._p in paper.anchors else {}
     style = p.style.name if p.style else ""
+    raw_sid = p._p.xpath("./w:pPr/w:pStyle/@w:val")
+    sid = str(raw_sid[0]) if raw_sid else ""
     heading = re.search(r"(?:Heading|标题)\s*([1-6])", style, re.IGNORECASE)
-    if heading:
+    if custom_style_ids and sid in custom_style_ids:
+        attrs["style"] = sid
+    elif heading:
         attrs["style"] = "h" + heading[1]
     elif style == "No Spacing":
         attrs["style"] = "compact"
@@ -723,6 +727,82 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
             ts_px = round(int(dts.get(qn("w:val"))) / 15)
             if 16 <= ts_px <= 240 and ts_px != 48:
                 page["tabStop"] = str(ts_px)
+        for tag, fmt_key, start_key in (
+            ("footnotePr", "fnFmt", "fnStart"),
+            ("endnotePr", "enFmt", "enStart"),
+        ):
+            npr = doc.settings.element.find(qn("w:" + tag))
+            if npr is not None:
+                nf = npr.find(qn("w:numFmt"))
+                ns = npr.find(qn("w:numStart"))
+                if nf is not None and nf.get(qn("w:val")) in (
+                    "decimal",
+                    "lowerRoman",
+                    "upperRoman",
+                    "lowerLetter",
+                ):
+                    page[fmt_key] = nf.get(qn("w:val"))
+                if ns is not None and (ns.get(qn("w:val")) or "").isdigit():
+                    sv = int(ns.get(qn("w:val")))
+                    if 1 <= sv <= 999:
+                        page[start_key] = str(sv)
+        for dv in doc.settings.element.findall(qn("w:docVars") + "/" + qn("w:docVar")):
+            dname = dv.get(qn("w:name"))
+            dval = dv.get(qn("w:val"), "")
+            if dname == "coHeadingNum" and dval in ("decimal", "chapter", "roman"):
+                page["headingNum"] = dval
+            elif dname == "coCiteStyle" and dval in ("author-year", "numeric"):
+                page["citeStyle"] = dval
+        custom_styles = []
+        custom_style_ids = set()
+        for st_el in doc.styles.element.findall(qn("w:style")):
+            sid = st_el.get(qn("w:styleId"), "")
+            if not re.fullmatch(r"cs_[a-z0-9]{1,12}", sid):
+                continue
+            name_el = st_el.find(qn("w:name"))
+            cname = (name_el.get(qn("w:val")) if name_el is not None else "") or sid
+            cs = {"id": sid, "name": cname[:40]}
+            rpr = st_el.find(qn("w:rPr"))
+            if rpr is not None:
+                rfonts = rpr.find(qn("w:rFonts"))
+                if rfonts is not None:
+                    fn = rfonts.get(qn("w:eastAsia")) or rfonts.get(qn("w:ascii"))
+                    if fn and re.fullmatch(RUN["font"], fn):
+                        cs["font"] = fn
+                sz = rpr.find(qn("w:sz"))
+                if sz is not None and (sz.get(qn("w:val")) or "").isdigit():
+                    cs["size"] = f"{round(int(sz.get(qn('w:val'))) / 2, 1):g}"
+                clr = rpr.find(qn("w:color"))
+                if clr is not None and re.fullmatch("[0-9a-fA-F]{6}", clr.get(qn("w:val"), "")):
+                    cs["color"] = "#" + clr.get(qn("w:val")).lower()
+                if rpr.find(qn("w:b")) is not None:
+                    cs["bold"] = "1"
+                if rpr.find(qn("w:i")) is not None:
+                    cs["italic"] = "1"
+            ppr = st_el.find(qn("w:pPr"))
+            if ppr is not None:
+                jc = ppr.find(qn("w:jc"))
+                if jc is not None and jc.get(qn("w:val")) in ("left", "center", "right", "justify"):
+                    cs["align"] = jc.get(qn("w:val"))
+                sp = ppr.find(qn("w:spacing"))
+                if sp is not None:
+                    if (sp.get(qn("w:before")) or "").isdigit():
+                        cs["before"] = str(min(120, round(int(sp.get(qn("w:before"))) / 20)))
+                    if (sp.get(qn("w:after")) or "").isdigit():
+                        cs["after"] = str(min(120, round(int(sp.get(qn("w:after"))) / 20)))
+                    if (sp.get(qn("w:line")) or "").isdigit():
+                        lv = round(int(sp.get(qn("w:line"))) / 240, 2)
+                        if f"{lv:g}" in ("1", "1.15", "1.5", "2"):
+                            cs["line"] = f"{lv:g}"
+                ind = ppr.find(qn("w:ind"))
+                if ind is not None and (ind.get(qn("w:left")) or "").isdigit():
+                    cs["indent"] = str(min(120, round(int(ind.get(qn("w:left"))) / 20)))
+            custom_styles.append(cs)
+            custom_style_ids.add(sid)
+        if custom_styles:
+            page["customStyles"] = json.dumps(
+                custom_styles[:16], ensure_ascii=False, separators=(",", ":")
+            )
         for path in sec0.header._element.iter(VML + "textpath"):
             text = path.get("string")
             if text:
@@ -932,6 +1012,7 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
                                 paper,
                                 rev_mode=rev_mode,
                                 rev_log=rev_log,
+                                custom_style_ids=custom_style_ids,
                             )
                             if j == 0 and parts:
                                 for k in ("align", "line", "shading", *FLOW):
@@ -1006,7 +1087,13 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
                     blocks.append(b)
         elif el._p not in paper.skip:
             parsed = _paragraph(
-                el, warnings, numbers, paper, rev_mode=rev_mode, rev_log=rev_log
+                el,
+                warnings,
+                numbers,
+                paper,
+                rev_mode=rev_mode,
+                rev_log=rev_log,
+                custom_style_ids=custom_style_ids,
             )
             if next_sec_break and parsed:
                 parsed[0]["secBreak"] = next_sec_break
@@ -1120,13 +1207,19 @@ def read_docx_with_revisions(data, comments_out=None):
     return base_model, warnings, revised_model, revs
 
 
-def _run(p, r):
+def _run(p, r, cite_ctx=None):
     if "math" in r:
         p._p.append(write_math(r["math"]))
         return
     if "cite" in r:
         author, _, year, _ = json.loads(r["cite"])
-        p.add_run(f"（{author}，{year}）")
+        if cite_ctx and cite_ctx.get("style") == "numeric":
+            order = cite_ctx["order"]
+            if r["cite"] not in order:
+                order[r["cite"]] = len(order) + 1
+            p.add_run(f"[{order[r['cite']]}]")
+        else:
+            p.add_run(f"（{author}，{year}）")
         return
     if "link" in r and "img" not in r:
         rid = p.part.relate_to(r["link"], RT.HYPERLINK, is_external=True)
@@ -1334,7 +1427,7 @@ def _watermark(section, text):
     )
 
 
-def _write(p, block, num_id=None, block_revs=None, rev_counter=None, paper=None):
+def _write(p, block, num_id=None, block_revs=None, rev_counter=None, paper=None, cite_ctx=None):
     style = block.get("style", "")
     if style.startswith("h"):
         p.style = "Heading " + style[1:]
@@ -1342,6 +1435,8 @@ def _write(p, block, num_id=None, block_revs=None, rev_counter=None, paper=None)
         p.style = "No Spacing"
     elif style == "quote":
         p.style = "Quote"
+    elif style.startswith("cs_"):
+        p._p.get_or_add_pPr().get_or_add_pStyle().val = style
     if num_id is not None:
         numbering = p._p.get_or_add_pPr().get_or_add_numPr()
         numbering.get_or_add_ilvl().val = 0
@@ -1417,7 +1512,7 @@ def _write(p, block, num_id=None, block_revs=None, rev_counter=None, paper=None)
             {"paper", "img", "math", "cite", "link"} & r.keys() for r in block["runs"]
         )
     ):
-        paper.runs(p, block, _run)
+        paper.runs(p, block, lambda para, run: _run(para, run, cite_ctx))
         return
     from datetime import UTC, datetime
 
@@ -1710,6 +1805,89 @@ def write_docx(model, revisions=None, comments=None):
             dts = OxmlElement("w:defaultTabStop")
             doc.settings.element.append(dts)
         dts.set(qn("w:val"), str(int(page["tabStop"]) * 15))
+    for tag, fmt_key, start_key in (
+        ("footnotePr", "fnFmt", "fnStart"),
+        ("endnotePr", "enFmt", "enStart"),
+    ):
+        if page.get(fmt_key) or page.get(start_key):
+            npr = OxmlElement("w:" + tag)
+            if page.get(fmt_key):
+                nf = OxmlElement("w:numFmt")
+                nf.set(qn("w:val"), page[fmt_key])
+                npr.append(nf)
+            if page.get(start_key):
+                ns = OxmlElement("w:numStart")
+                ns.set(qn("w:val"), page[start_key])
+                npr.append(ns)
+            doc.settings.element.append(npr)
+    if page.get("headingNum") or page.get("citeStyle"):
+        dvars = OxmlElement("w:docVars")
+        if page.get("headingNum"):
+            dv = OxmlElement("w:docVar")
+            dv.set(qn("w:name"), "coHeadingNum")
+            dv.set(qn("w:val"), page["headingNum"])
+            dvars.append(dv)
+        if page.get("citeStyle"):
+            dv = OxmlElement("w:docVar")
+            dv.set(qn("w:name"), "coCiteStyle")
+            dv.set(qn("w:val"), page["citeStyle"])
+            dvars.append(dv)
+        doc.settings.element.append(dvars)
+    if page.get("customStyles"):
+        for cs in json.loads(page["customStyles"]):
+            st_el = OxmlElement("w:style")
+            st_el.set(qn("w:type"), "paragraph")
+            st_el.set(qn("w:styleId"), cs["id"])
+            st_el.set(qn("w:customStyle"), "1")
+            nm = OxmlElement("w:name")
+            nm.set(qn("w:val"), cs["name"])
+            st_el.append(nm)
+            based = OxmlElement("w:basedOn")
+            based.set(qn("w:val"), "Normal")
+            st_el.append(based)
+            ppr = OxmlElement("w:pPr")
+            if cs.get("align"):
+                jc = OxmlElement("w:jc")
+                jc.set(qn("w:val"), cs["align"])
+                ppr.append(jc)
+            if cs.get("before") or cs.get("after") or cs.get("line"):
+                sp = OxmlElement("w:spacing")
+                if cs.get("before"):
+                    sp.set(qn("w:before"), str(int(cs["before"]) * 20))
+                if cs.get("after"):
+                    sp.set(qn("w:after"), str(int(cs["after"]) * 20))
+                if cs.get("line"):
+                    sp.set(qn("w:line"), str(round(float(cs["line"]) * 240)))
+                    sp.set(qn("w:lineRule"), "auto")
+                ppr.append(sp)
+            if cs.get("indent"):
+                ind = OxmlElement("w:ind")
+                ind.set(qn("w:left"), str(int(cs["indent"]) * 20))
+                ppr.append(ind)
+            if len(ppr):
+                st_el.append(ppr)
+            rpr = OxmlElement("w:rPr")
+            if cs.get("font"):
+                rf = OxmlElement("w:rFonts")
+                rf.set(qn("w:ascii"), cs["font"])
+                rf.set(qn("w:hAnsi"), cs["font"])
+                rf.set(qn("w:eastAsia"), cs["font"])
+                rpr.append(rf)
+            if cs.get("bold") == "1":
+                rpr.append(OxmlElement("w:b"))
+            if cs.get("italic") == "1":
+                rpr.append(OxmlElement("w:i"))
+            if cs.get("color"):
+                cl = OxmlElement("w:color")
+                cl.set(qn("w:val"), cs["color"][1:].upper())
+                rpr.append(cl)
+            if cs.get("size"):
+                sz = OxmlElement("w:sz")
+                sz.set(qn("w:val"), str(round(float(cs["size"]) * 2)))
+                rpr.append(sz)
+            if len(rpr):
+                st_el.append(rpr)
+            doc.styles.element.append(st_el)
     if page.get("bg"):
         background = OxmlElement("w:background")
         background.set(qn("w:color"), page["bg"][1:])
@@ -1895,6 +2073,7 @@ def write_docx(model, revisions=None, comments=None):
                 pgnum, "w:cols", "w:docGrid", "w:sectPrChange"
             )
 
+    cite_ctx = {"style": page.get("citeStyle") or "author-year", "order": {}}
     for index, block in enumerate(model["blocks"]):
         if index > 0 and block.get("secBreak") in ("nextPage", "continuous"):
             table = None
@@ -2026,7 +2205,7 @@ def write_docx(model, revisions=None, comments=None):
             variant = next_style
             num_id = _numbering(doc, variant) if variant else None
         mark = paper.start(p, "Ch" + block["anchor"]) if block.get("anchor") else None
-        _write(p, block, num_id, block_rev_map.get(index), rev_counter, paper)
+        _write(p, block, num_id, block_rev_map.get(index), rev_counter, paper, cite_ctx)
         if mark:
             paper.end(p, mark)
         emitted_paras[index] = p

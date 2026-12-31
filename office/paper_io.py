@@ -23,8 +23,11 @@ def add(parent, tag, **attrs):
     return item
 
 
-def field(p, code, result):
-    add(p.add_run()._r, "fldChar", fldCharType="begin", dirty="true")
+def field(p, code, result, locked=False):
+    attrs = {"fldCharType": "begin", "dirty": "true"}
+    if locked:
+        attrs["fldLock"] = "true"
+    add(p.add_run()._r, "fldChar", **attrs)
     instr = add(p.add_run()._r, "instrText")
     instr.set(qn("xml:space"), "preserve")
     instr.text = " " + code + " "
@@ -231,6 +234,10 @@ class PaperWriter:
         elif kind == "bookmark":
             mark = self.start(p, val)
             self.end(p, mark)
+        elif kind == "field":
+            result_txt = opts[0] if opts else ""
+            is_locked = len(opts) > 1 and opts[1] == "1"
+            field(p, val, result_txt or val, locked=is_locked)
         elif kind == "tof":
             if p._p.getparent() == self.doc.element.body:
                 title = p.insert_paragraph_before(f"{key}目录", style="TOC Heading")
@@ -475,12 +482,15 @@ class PaperReader:
                 tag = node.find(qn("w:fldChar"))
                 flag = tag.get(qn("w:fldCharType")) if tag is not None else ""
                 if flag == "begin":
-                    stack.append([i, node, mark, ""])
+                    locked = tag.get(qn("w:fldLock")) in ("1", "true")
+                    stack.append([i, node, mark, "", "", False, locked])
+                elif flag == "separate" and stack:
+                    stack[-1][5] = True
                 elif flag == "end" and stack:
-                    start, first, name, code = stack.pop()
+                    start, first, name, code, res_txt, _, is_locked = stack.pop()
                     if stack:
                         continue
-                    data = self.decode(code, name, bookmarks)
+                    data = self.decode(code, name, bookmarks, res_txt, is_locked)
                     if not data or (start != i and data[0] not in ("toc", "tof")):
                         continue
                     if start != i and any(
@@ -536,9 +546,14 @@ class PaperReader:
                         ):
                             self.fields[after] = None
                 elif stack:
-                    stack[-1][3] += "".join(
-                        t.text or "" for t in node.findall(qn("w:instrText"))
-                    )
+                    if stack[-1][5]:
+                        stack[-1][4] += "".join(
+                            t.text or "" for t in node.findall(qn("w:t"))
+                        )
+                    else:
+                        stack[-1][3] += "".join(
+                            t.text or "" for t in node.findall(qn("w:instrText"))
+                        )
 
     def atom(self, node, data, warnings):
         try:
@@ -550,12 +565,15 @@ class PaperReader:
         return True
 
     @staticmethod
-    def decode(code, mark, bookmarks):
+    def decode(code, mark, bookmarks, cached_result="", locked=False):
         tokens = code.strip().split()
         if not tokens:
             return
         op = tokens[0].upper()
         link = "1" if "\\h" in tokens else "0"
+        if op in ("DATE", "NUMPAGES", "NUMWORDS", "TITLE", "FILENAME", "AUTHOR"):
+            uid = f"Fld{abs(hash((op, cached_result, locked))) % 1000000}"
+            return ["field", uid, op, cached_result.strip()[:300], "1" if locked else "0"]
         if op == "TOC":
             cap = re.search(r'\\c\s+"?(图|表|公式)"?', code)
             if cap:

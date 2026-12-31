@@ -3,6 +3,7 @@ import { computed, ref, watchEffect, nextTick, onMounted } from 'vue'
 import { X, BookOpenText, Sigma, Trash2, Undo2, Redo2 } from '@lucide/vue'
 import { findMathSlots, linearMath, parseMath, renderMath } from './equation'
 import { readonly } from './session'
+import { word } from './word'
 
 const props = defineProps<{ tool: string; initial: string; sources: string[]; stale: boolean }>()
 const emit = defineEmits<{ close: []; apply: [key: string, value: string] }>()
@@ -377,6 +378,18 @@ onMounted(() => {
         <small v-if="line && parsed.error">{{ parsed.error }}</small>
       </template>
       <template v-else-if="tool === 'cite'">
+        <label
+          >引文与书目样式
+          <select
+            aria-label="引文样式"
+            :disabled="readonly"
+            :value="word.layout.citeStyle || 'author-year'"
+            @change="word.run('pageProp', 'citeStyle=' + ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="author-year">作者-年份制（作者，年份）</option>
+            <option value="numeric">顺序编码制 [1]（GB/T 7714）</option>
+          </select>
+        </label>
         <label v-for="(label, i) in ['作者', '标题', '年份', '出版物或网址（选填）']" :key="i"
           >{{ label }}
           <input v-model="fields[i]" maxlength="180" :required="i < 3" />

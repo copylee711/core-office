@@ -92,6 +92,10 @@ try {
     const { checkAdvancedEditCases } = await import('./advanced_edit_cases.mjs')
     await checkAdvancedEditCases(open, shot, python)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--academic-cases')) {
+    const { checkAcademicCases } = await import('./academic_cases.mjs')
+    await checkAcademicCases(open, shot, python)
+    assert.deepEqual(errors, [])
   } else await runFullSuite()
   async function runFullSuite() {
   const a = await open('docx')

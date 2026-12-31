@@ -41,6 +41,8 @@ export const word = reactive({
   activeLink: '',
   painter: null as Styles | null,
   showMarks: false,
+  showFieldCodes: false,
+  fieldShading: 'always' as 'always' | 'never',
   separatePages: true,
   headings: [] as HeadingItem[],
   stats: { chars: 0, charsWithSpaces: 0, cjk: 0, englishWords: 0, paragraphs: 1 },

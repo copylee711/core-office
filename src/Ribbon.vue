@@ -136,7 +136,8 @@ function set(k: string, v: string) {
   else if (sheet.value) emit('action', 'cellStyle', k + '=' + v)
   else setValue(key(k), v)
 }
-import {definition,headingKeys,type HKey} from './paper'
+import {definition,headingKeys,parseCustomStyles,type HKey} from './paper'
+const customStylesList = computed(() => (fmt.value === 'docx' ? parseCustomStyles(word.layout) : []))
 const headingStyle=computed(()=>{
   const k=prop('style') as HKey
   return fmt.value==='docx'&&headingKeys.includes(k)?definition(word.layout,k):undefined
@@ -182,7 +183,14 @@ const styles = [
   ['标题 6', 'h6'],
   ['引用', 'quote'],
 ]
-const activeStyleLabel = computed(() => styles.find(([, c]) => c === (prop('style') || ''))?.[0] || '正文')
+const activeStyleLabel = computed(() => {
+  const cur = prop('style') || ''
+  return (
+    styles.find(([, c]) => c === cur)?.[0] ||
+    customStylesList.value.find((c) => c.id === cur)?.name ||
+    '正文'
+  )
+})
 const pptThemes = [
   ['简约白', 'light', '#ffffff', '#222222'],
   ['商务蓝', 'blue', '#eef4fb', '#1e4e79'],
@@ -854,10 +862,25 @@ function stepDecimal(delta: number) {
       <button class="cmd" :disabled="!active" @click="word.run('crossRef')"><Link2/>交叉引用</button>
       <button class="cmd" :disabled="!active" @click="word.run('caption')"><FilePenLine/>插入题注</button>
       <button class="cmd" :disabled="!active" @click="word.run('tof')"><BookMarked/>图表目录</button>
+      <button class="cmd" :disabled="!active" @click="word.run('insertField')"><Code2/>插入域</button>
+      <button class="cmd" :class="{ on: word.showFieldCodes }" title="切换域代码 (Alt+F9)" @click="word.run('toggleFieldCodes')"><Code2/>域代码</button>
       <button class="cmd" title="更新目录和交叉引用 (F9)" @click="word.run('updateFields')"><BookMarked/>更新域</button>
-      <button class="cmd" :disabled="!active" @click="word.run('modifyStyle')">修改样式</button>
+      <button class="cmd" :disabled="!active" @click="word.run('modifyStyle')">管理样式</button>
       <button class="cmd" :disabled="!active" @click="word.run('endnote')"><FileText />插入尾注</button>
+      <button class="cmd" :disabled="!active" @click="word.run('noteOptions')"><SlidersHorizontal />注释选项</button>
       <button class="cmd" :disabled="!active" @click="word.run('cite')"><BookOpenText />引文</button>
+      <label
+        >引文样式
+        <select
+          aria-label="功能区引文样式"
+          :disabled="!active"
+          :value="word.layout.citeStyle || 'author-year'"
+          @change="word.run('pageProp', 'citeStyle=' + ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="author-year">作者-年份</option>
+          <option value="numeric">顺序编码 [1]</option>
+        </select></label
+      >
       <button class="cmd" :disabled="!active" @click="set('style', 'quote')"><Quote />引用段落</button>
       <button class="cmd" @click="word.nav = '大纲'"><ListTree />标题大纲</button>
       <button class="cmd" :disabled="actor.role === 'view'" @click="panel = '讨论'">
@@ -1441,7 +1464,7 @@ function stepDecimal(delta: number) {
     </div>
     <div v-if="menu === 'styles'" class="pop pop-styles" :style="popStyle">
       <div class="pop-title">文档样式</div>
-      <button v-if="fmt==='docx'" :disabled="!active" @click="(word.run('modifyStyle'),menu='')">修改样式…</button>
+      <button v-if="fmt==='docx'" :disabled="!active" @click="(word.run('modifyStyle'),menu='')">新建 / 管理样式…</button>
       <button
         v-for="[label, code] in styles"
         :key="code"
@@ -1453,6 +1476,24 @@ function stepDecimal(delta: number) {
         <span class="style-preview">{{ label }}</span>
         <small>{{ code === '' ? '正文' : code.toUpperCase() }}</small>
       </button>
+      <template v-if="customStylesList.length">
+        <hr />
+        <div class="pop-title">自定义样式</div>
+        <button
+          v-for="cs in customStylesList"
+          :key="cs.id"
+          :disabled="!active"
+          class="style-opt"
+          :class="{ active: (prop('style') || '') === cs.id }"
+          @contextmenu.prevent="(word.run('modifyStyle', cs.id), (menu = ''))"
+          @click="(set('style', cs.id), (menu = ''))"
+        >
+          <span class="style-preview" :style="{ color: cs.color, fontWeight: cs.bold === '1' ? '700' : '400' }">{{
+            cs.name
+          }}</span>
+          <small>自定义</small>
+        </button>
+      </template>
       <hr />
       <button :disabled="!active" @click="(reset(), (menu = ''))"><Eraser />清除所选内容的格式</button>
       <button @click="(word.run('paragraph'), (menu = ''))"><SlidersHorizontal />段落选项…</button>
@@ -1496,7 +1537,7 @@ function stepDecimal(delta: number) {
       <hr />
       <div class="pop-title">段落</div>
       <button :disabled="!active" @click="toggleMenu('numbers', $event)"><ListOrdered />编号与起始值…</button>
-      <button :disabled="!active" @click="(word.run('multilist'), (menu = ''))"><ListTree />多级列表</button>
+      <button :disabled="!active" @click="toggleMenu('multilist', $event)"><ListTree />多级列表与标题绑定…</button>
       <button :disabled="!active" :class="{ active: Boolean(prop('first')) }" @click="(set('first', prop('first') ? '' : '28'), (menu = ''))">
         <IndentIncrease />首行缩进
       </button>
@@ -1510,6 +1551,28 @@ function stepDecimal(delta: number) {
       <button @click="(emit('action', '查找'), (menu = ''))"><Search />查找 (Ctrl+F)</button>
       <button @click="(emit('action', '替换'), (menu = ''))"><Replace />替换 (Ctrl+H)</button>
       <button @click="(word.run('selectAll'), (menu = ''))"><BoxSelect />全选 (Ctrl+A)</button>
+    </div>
+    <div v-else-if="menu === 'multilist'" class="pop pop-menu" :style="popStyle">
+      <div class="pop-title">多级列表（标题自动编号）</div>
+      <button
+        v-for="[label, val] in [
+          ['无多级标题编号', ''],
+          ['1 / 1.1 / 1.1.1（标题 1–6）', 'decimal'],
+          ['第1章 / 1.1 / 1.1.1（标题 1–6）', 'chapter'],
+          ['I. / A. / 1.（标题 1–6）', 'roman'],
+        ]"
+        :key="val || 'none'"
+        :class="{ active: (word.layout.headingNum || '') === val }"
+        :disabled="!active"
+        @click="(word.run('pageProp', 'headingNum=' + val), (menu = ''))"
+      >
+        {{ label }}
+      </button>
+      <hr />
+      <button :disabled="!active" @click="(word.run('multilist'), (menu = ''))">切换 / 递进层级</button>
+      <button :disabled="!active" @click="(set('indent', '24'), (menu = ''))">降低列表级别（增加缩进）</button>
+      <button :disabled="!active" @click="(set('indent', '-24'), (menu = ''))">提升列表级别（减少缩进）</button>
+      <button :disabled="!active" @click="(word.run('listPreset', 'none'), (menu = ''))">无列表</button>
     </div>
     <div v-else-if="menu === 'lineSpacing'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">行距</div>
@@ -1684,14 +1747,6 @@ function stepDecimal(delta: number) {
           设置编号值
         </button>
       </div>
-    </div>
-    <div v-else-if="menu === 'multilist'" class="pop pop-menu" :style="popStyle">
-      <div class="pop-title">多级列表</div>
-      <button @click="(word.run('multilist'), (menu = ''))">切换 / 递进层级</button>
-      <button @click="(set('indent', '24'), (menu = ''))">降低列表级别（增加缩进）</button>
-      <button @click="(set('indent', '-24'), (menu = ''))">提升列表级别（减少缩进）</button>
-      <hr />
-      <button @click="(word.run('listPreset', 'none'), (menu = ''))">无列表</button>
     </div>
     <div v-else-if="menu === 'margins'" class="pop margin-presets" :style="popStyle">
       <button v-for="{name,vertical:v,horizontal:h} in marginPresets" :key="name" :disabled="!active"

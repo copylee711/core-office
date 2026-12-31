@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { X } from '@lucide/vue'
-import { definition, headingKeys, headingCSS, type Target, type HKey } from './paper'
+import {
+  definition,
+  headingKeys,
+  headingCSS,
+  parseCustomStyles,
+  customStyleCSS,
+  type CustomStyle,
+  type Target,
+  type HKey,
+} from './paper'
 import { word } from './word'
 import { readonly } from './session'
 
@@ -11,12 +20,14 @@ const title = (
   {
     note: '脚注',
     endnote: '尾注',
+    noteOptions: '脚注和尾注选项',
+    field: '插入或编辑域',
     ref: '交叉引用',
     caption: '插入题注',
     toc: '目录设置',
     tof: '图表目录',
     bookmark: '书签',
-    style: '修改样式',
+    style: '样式管理',
   } as Record<string, string>
 )[props.kind]
 const isNoteKind = props.kind === 'note' || props.kind === 'endnote'
@@ -72,15 +83,87 @@ const bmError = computed(() => {
     return '书签名已存在，请更换名称或先删除旧书签'
   return ''
 })
-const key = ref<HKey>((props.initial[0] as HKey) || 'h1')
-const style = ref(definition(word.layout, key.value))
-watch(key, () => (style.value = definition(word.layout, key.value)))
+const key = ref<string>(props.initial[0] || 'h1')
+const customList = ref<CustomStyle[]>(parseCustomStyles(word.layout))
+const isCustomStyle = computed(() => key.value.startsWith('cs_'))
+const customName = ref('')
+const style = ref(definition(word.layout, (headingKeys.includes(key.value as HKey) ? key.value : 'h1') as HKey))
+function loadStyleTarget(k: string) {
+  if (headingKeys.includes(k as HKey)) {
+    style.value = definition(word.layout, k as HKey)
+    customName.value = ''
+  } else {
+    const cs = customList.value.find((c) => c.id === k)
+    if (cs) {
+      customName.value = cs.name
+      style.value = [
+        cs.font || '等线',
+        cs.size || '10.5',
+        cs.color || '#111111',
+        cs.bold || '0',
+        cs.align || 'left',
+        cs.before || '0',
+        cs.after || '0',
+        '0',
+        cs.indent || '0',
+        cs.italic || '0',
+        cs.line || '1.5',
+      ]
+    }
+  }
+}
+loadStyleTarget(key.value)
+watch(key, (k) => loadStyleTarget(k))
+function startNewCustomStyle() {
+  if (customList.value.length >= 16) return
+  const id = 'cs_' + Math.random().toString(36).slice(2, 8)
+  const fresh: CustomStyle = {
+    id,
+    name: '自定义样式 ' + (customList.value.length + 1),
+    font: word.attrs.font || '等线',
+    size: word.attrs.size || '12',
+    color: word.attrs.color || '#185abd',
+    bold: word.attrs.bold || '1',
+    italic: word.attrs.italic || '0',
+    align: word.attrs.align || 'left',
+    before: word.attrs.before || '6',
+    after: word.attrs.after || '6',
+    indent: word.attrs.indent || '0',
+    line: '1.5',
+  }
+  customList.value = [...customList.value, fresh]
+  key.value = id
+}
+function deleteCurrentCustomStyle() {
+  if (!isCustomStyle.value) return
+  emit('save', ['deleteCustomStyle', key.value])
+}
+
+// C13: Footnote & Endnote options
+const fnFmt = ref(word.layout.fnFmt || 'decimal')
+const fnStart = ref(Number(word.layout.fnStart || 1))
+const enFmt = ref(word.layout.enFmt || 'lowerRoman')
+const enStart = ref(Number(word.layout.enStart || 1))
+
+// C07 / C08: Field insert/edit
+const fieldExpr = ref(props.initial[2] || 'DATE')
+const fieldLocked = ref(props.initial[4] === '1')
+const fieldOptions = [
+  ['DATE', '当前日期 (DATE)'],
+  ['NUMPAGES', '文档总页数 (NUMPAGES)'],
+  ['NUMWORDS', '文档总字数 (NUMWORDS)'],
+  ['TITLE', '文档标题 (TITLE)'],
+  ['FILENAME', '文件名 (FILENAME)'],
+  ['AUTHOR', '当前作者 (AUTHOR)'],
+] as const
+
 const canSave = computed(
   () =>
     !readonly.value &&
     !props.stale &&
     (!isNoteKind || note.value.trim()) &&
     (props.kind !== 'ref' || target.value !== undefined) &&
+    (props.kind !== 'style' || !isCustomStyle.value || Boolean(customName.value.trim())) &&
     (props.kind !== 'bookmark' || (Boolean(bmName.value.trim()) && !bmError.value)),
 )
 function save() {
@@ -89,7 +172,34 @@ function save() {
     case 'note':
     case 'endnote':
       return emit('save', [note.value.trim().replace(/[\x00-\x1f]+/g, ' ')])
+    case 'noteOptions':
+      return emit('save', [
+        'noteOptions',
+        fnFmt.value,
+        String(Math.max(1, Math.min(999, Math.floor(fnStart.value) || 1))),
+        enFmt.value,
+        String(Math.max(1, Math.min(999, Math.floor(enStart.value) || 1))),
+      ])
+    case 'field':
+      return emit('save', ['field', fieldExpr.value, fieldLocked.value ? '1' : '0'])
     case 'style':
+      if (isCustomStyle.value) {
+        const updated: CustomStyle = {
+          id: key.value,
+          name: customName.value.trim().slice(0, 40),
+          font: style.value[0],
+          size: String(style.value[1]),
+          color: style.value[2],
+          bold: style.value[3],
+          align: style.value[4],
+          before: String(style.value[5]),
+          after: String(style.value[6]),
+          indent: String(style.value[8]),
+          italic: style.value[9],
+          line: style.value[10],
+        }
+        return emit('save', ['saveCustomStyle', JSON.stringify(updated)])
+      }
       return emit('save', [key.value, ...style.value.map(String)])
     case 'caption':
       return emit('save', [caption.value, description.value.trim(), above.value ? '1' : '0'])
@@ -139,11 +249,30 @@ onMounted(() => {
         ><button type="button" aria-label="关闭" @click="emit('close')"><X :size="17" /></button>
       </header>
       <template v-if="kind === 'style'">
-        <label
-          >样式名称<select v-model="key">
-            <option v-for="k in headingKeys" :key="k" :value="k">标题 {{ k[1] }}</option>
-          </select></label
-        >
+        <div class="row">
+          <label
+            >样式名称<select v-model="key">
+              <optgroup label="内置标题样式">
+                <option v-for="k in headingKeys" :key="k" :value="k">标题 {{ k[1] }}</option>
+              </optgroup>
+              <optgroup v-if="customList.length" label="自定义样式">
+                <option v-for="cs in customList" :key="cs.id" :value="cs.id">{{ cs.name }}</option>
+              </optgroup>
+            </select></label
+          >
+          <button
+            v-if="!readonly"
+            type="button"
+            :disabled="customList.length >= 16"
+            @click="startNewCustomStyle"
+          >
+            新建样式
+          </button>
+        </div>
+        <div v-if="isCustomStyle" class="row">
+          <label>自定义名称<input v-model="customName" aria-label="自定义样式名称" maxlength="40" required /></label>
+          <button v-if="!readonly" type="button" class="danger" @click="deleteCurrentCustomStyle">删除样式</button>
+        </div>
         <div class="row">
           <label
             >字体<input
@@ -207,10 +336,82 @@ onMounted(() => {
         </div>
         <div class="sample">
           <small>上一段正文</small>
-          <div :style="headingCSS(style)">第 1 章　研究背景</div>
+          <div
+            :style="
+              isCustomStyle
+                ? customStyleCSS({
+                    id: key,
+                    name: customName,
+                    font: style[0],
+                    size: style[1],
+                    color: style[2],
+                    bold: style[3],
+                    align: style[4],
+                    before: style[5],
+                    after: style[6],
+                    indent: style[8],
+                    italic: style[9],
+                    line: style[10],
+                  })
+                : headingCSS(style)
+            "
+          >
+            {{ isCustomStyle ? customName || '自定义样式示例文字' : '第 1 章　研究背景' }}
+          </div>
           <small>下一段正文</small>
         </div>
-        <small>仅此文档 · 同一样式的已有标题和新标题都会更新。直接格式优先。</small>
+        <small>仅此文档 · 同一样式的已有段落和新段落都会同步更新。直接格式优先。</small>
+      </template>
+      <template v-if="kind === 'noteOptions'">
+        <div class="row">
+          <label
+            >脚注编号格式
+            <select v-model="fnFmt" aria-label="脚注编号格式">
+              <option value="decimal">1, 2, 3, …</option>
+              <option value="lowerRoman">i, ii, iii, …</option>
+              <option value="upperRoman">I, II, III, …</option>
+              <option value="lowerLetter">a, b, c, …</option>
+            </select></label
+          >
+          <label
+            >脚注起始值
+            <input v-model.number="fnStart" aria-label="脚注起始值" type="number" min="1" max="999" />
+          </label>
+        </div>
+        <div class="row">
+          <label
+            >尾注编号格式
+            <select v-model="enFmt" aria-label="尾注编号格式">
+              <option value="lowerRoman">i, ii, iii, …</option>
+              <option value="decimal">1, 2, 3, …</option>
+              <option value="upperRoman">I, II, III, …</option>
+              <option value="lowerLetter">a, b, c, …</option>
+            </select></label
+          >
+          <label
+            >尾注起始值
+            <input v-model.number="enStart" aria-label="尾注起始值" type="number" min="1" max="999" />
+          </label>
+        </div>
+        <div v-if="!readonly" class="row">
+          <button type="button" @click="emit('save', ['convertAllNotes', 'fnToEn'])">全部脚注转尾注</button>
+          <button type="button" @click="emit('save', ['convertAllNotes', 'enToFn'])">全部尾注转脚注</button>
+          <button type="button" @click="emit('save', ['convertAllNotes', 'swap'])">脚注尾注互换</button>
+        </div>
+        <small>批量互换在单次事务内完成，同一注释只转换一次。</small>
+      </template>
+      <template v-if="kind === 'field'">
+        <label
+          >域代码类型
+          <select v-model="fieldExpr" aria-label="域代码类型">
+            <option v-for="[code, lbl] in fieldOptions" :key="code" :value="code">{{ lbl }}</option>
+          </select></label
+        >
+        <label><input type="checkbox" v-model="fieldLocked" />锁定域（更新域时保持当前结果不变）</label>
+        <div class="sample">域代码：<code>{ {{ fieldExpr }} }</code></div>
+        <div v-if="initial.length && !readonly" class="row">
+          <button type="button" @click="emit('save', ['unlinkField'])">解除域链接（转为纯文本）</button>
+        </div>
       </template>
       <template v-if="isNoteKind">
         <div class="row" v-if="current >= 0">
@@ -228,6 +429,14 @@ onMounted(() => {
             @click="emit('navigate', notes[current + 1].pos)"
           >
             下一条{{ noteLabel }}
+          </button>
+          <button
+            v-if="!readonly"
+            type="button"
+            :disabled="stale"
+            @click="emit('save', ['convertSingleNote'])"
+          >
+            转为{{ kind === 'endnote' ? '脚注' : '尾注' }}
           </button>
         </div>
         <textarea
@@ -378,7 +587,7 @@ onMounted(() => {
       <footer>
         <button
           type="button"
-          v-if="initial.length && kind !== 'style' && kind !== 'bookmark' && !readonly"
+          v-if="initial.length && kind !== 'style' && kind !== 'bookmark' && kind !== 'noteOptions' && !readonly"
           class="danger"
           :disabled="stale"
           @click="emit('remove')"
@@ -392,11 +601,19 @@ onMounted(() => {
                   ? '目录'
                   : kind === 'tof'
                     ? '图表目录'
-                    : '引用'
+                    : kind === 'field'
+                      ? '域'
+                      : '引用'
           }}
         </button>
         <button v-if="!readonly" type="submit" class="primary" :disabled="!canSave">
-          {{ kind === 'bookmark' ? '添加' : initial.length ? '确定' : kind === 'style' ? '确定' : '插入' }}
+          {{
+            kind === 'bookmark'
+              ? '添加'
+              : initial.length || kind === 'style' || kind === 'noteOptions'
+                ? '确定'
+                : '插入'
+          }}
         </button>
         <button type="button" @click="emit('close')">{{ readonly ? '关闭' : '取消' }}</button>
       </footer>

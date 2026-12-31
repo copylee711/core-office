@@ -976,6 +976,10 @@
 .paper-note,.paper-endnote {font-size:75%;vertical-align:super;color:#185abd;line-height:0;padding:1px}
 .paper-endnote {color:#0f6cbd}
 .paper-ref,.paper-caption {background:#eef3f7}
+.paper-field.field-shaded {background:#eef3f7;border-radius:2px;padding:0 2px}
+.paper-field.field-locked {border-bottom:1px dashed #9a5b00}
+.paper-field.field-code-mode {font-family:Consolas,monospace;font-size:12px;color:#0f4c81;background:#e5effa;padding:0 3px}
+.heading-auto-num {user-select:none;margin-right:2px;font-weight:inherit;color:inherit}
 .paper-ref.broken {color:#b52720}
 .paper-ref:hover,.toc-entry[data-jump]:hover {color:#185abd;text-decoration:underline}
 .paper-toc,.paper-tof {display:block;position:relative;line-height:1.8;text-indent:0;margin:4px 0 12px;padding:8px 12px;border:1px solid transparent;cursor:default}
