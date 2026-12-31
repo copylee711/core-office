@@ -196,6 +196,58 @@
 .ProseMirror p.col-break {
   break-before: column;
 }
+.ProseMirror p:has(> img.pic-fixed-page) {
+  position: static;
+}
+.ProseMirror img.pic-fixed-page {
+  position: absolute !important;
+  z-index: 6;
+}
+.page-gap-with-header {
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+.repeated-table-header {
+  opacity: 0.96;
+  border-bottom: 1.5px solid #9db8d6;
+  user-select: none;
+  pointer-events: none;
+}
+.table-row.tbl-header-row {
+  background-color: #f3f7fc;
+}
+.find-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.find-tabs button {
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 12px;
+  border: 1px solid var(--edge, #d1d5db);
+  border-radius: 4px;
+  background: transparent;
+}
+.find-tabs button.active {
+  background: #e8f1fb;
+  border-color: #185abd;
+  color: #185abd;
+  font-weight: 600;
+}
+.find-specials {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.find-specials button {
+  font-size: 11px;
+  padding: 2px 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 3px;
+  background: #f8fafc;
+}
 .ProseMirror p.sec-break::before {
   display: block;
   font: 11px/1.4 system-ui;

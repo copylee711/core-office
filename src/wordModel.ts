@@ -234,7 +234,7 @@ export const schema = new Schema({
       group: 'block',
       content: 'cell+',
       isolating: true,
-      attrs: { rowH: { default: '' } },
+      attrs: { rowH: { default: '' }, tblFit: { default: '' }, tblHeader: { default: '' } },
       toDOM: (n) => {
         const css: string[] = []
         if (n.attrs.rowH) css.push('min-height:' + n.attrs.rowH + 'px')
@@ -245,14 +245,23 @@ export const schema = new Schema({
           const cw = Number(cell.attrs.colW || 0)
           if (cw > 0) hasCustomW = true
           const unit = cw > 0 ? Math.max(30, Math.round(cw / sp)) : 120
-          for (let k = 0; k < sp; k++) tracks.push(`minmax(0, ${unit}fr)`)
+          for (let k = 0; k < sp; k++) tracks.push(n.attrs.tblFit === 'fixed' ? `${unit}px` : `minmax(0, ${unit}fr)`)
         })
         if (hasCustomW && tracks.length) css.push('grid-template-columns:' + tracks.join(' '))
+        const cls = [
+          'table-row',
+          n.attrs.tblFit ? 'tbl-fit-' + n.attrs.tblFit : '',
+          n.attrs.tblHeader === '1' ? 'tbl-header-row' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
         return [
           'div',
           {
-            class: 'table-row',
+            class: cls,
             'data-rowh': n.attrs.rowH || undefined,
+            'data-tblfit': n.attrs.tblFit || undefined,
+            'data-tblheader': n.attrs.tblHeader || undefined,
             style: css.join(';') || undefined,
           },
           0,
@@ -347,6 +356,7 @@ export const schema = new Schema({
         transp: { default: '' },
         imgBorder: { default: '' },
         imgAlign: { default: '' },
+        imgAnchor: { default: '' },
       },
       parseDOM: [
         {
@@ -394,8 +404,10 @@ export const schema = new Schema({
             src: a.img,
             width: a.width,
             alt: a.alt || '文档图片',
+            class: a.imgAnchor === 'page' ? 'pic-fixed-page' : undefined,
             'data-wrap': a.wrap || '',
             'data-align': a.imgAlign || '',
+            'data-imganchor': a.imgAnchor || '',
             style: css.join(';'),
           },
         ]
@@ -408,6 +420,8 @@ export function fromModel(model: WordModel) {
   const blocks: PMNode[] = []
   let row: PMNode[] = []
   let rowHeight = ''
+  let rowFit = ''
+  let rowHeader = ''
   for (const p of model.blocks) {
     const text: PMNode[] = []
     for (const r of p.runs) {
@@ -430,7 +444,11 @@ export function fromModel(model: WordModel) {
     }
     const block = schema.nodes.paragraph.create(p, text)
     if (p.cell) {
-      if (String(p.cell).startsWith('1/')) rowHeight = String(p.rowH || '')
+      if (String(p.cell).startsWith('1/')) {
+        rowHeight = String(p.rowH || '')
+        rowFit = String(p.tblFit || '')
+        rowHeader = String(p.tblHeader || '')
+      }
       row.push(
         schema.nodes.cell.create(
           { span: Number(p.span || 1), vmerge: String(p.vmerge || ''), colW: String(p.colW || '') },
@@ -439,9 +457,15 @@ export function fromModel(model: WordModel) {
       )
       const [i, n] = String(p.cell).split('/')
       if (i === n) {
-        blocks.push(schema.nodes.row.create(rowHeight ? { rowH: rowHeight } : null, row))
+        const rAttrs: Styles = {}
+        if (rowHeight) rAttrs.rowH = rowHeight
+        if (rowFit) rAttrs.tblFit = rowFit
+        if (rowHeader) rAttrs.tblHeader = rowHeader
+        blocks.push(schema.nodes.row.create(Object.keys(rAttrs).length ? rAttrs : null, row))
         row = []
         rowHeight = ''
+        rowFit = ''
+        rowHeader = ''
       }
     } else blocks.push(block)
   }
@@ -468,6 +492,8 @@ export function toModel(doc: PMNode, page: Layout): WordModel {
         if (cell.firstChild) {
           pack(cell.firstChild, index + 1 + '/' + node.childCount)
           if (index === 0 && node.attrs.rowH) blocks[blocks.length - 1].rowH = String(node.attrs.rowH)
+          if (index === 0 && node.attrs.tblFit) blocks[blocks.length - 1].tblFit = String(node.attrs.tblFit)
+          if (index === 0 && node.attrs.tblHeader) blocks[blocks.length - 1].tblHeader = String(node.attrs.tblHeader)
           if (cell.attrs.span > 1) blocks[blocks.length - 1].span = String(cell.attrs.span)
           if (cell.attrs.vmerge) blocks[blocks.length - 1].vmerge = String(cell.attrs.vmerge)
           if (cell.attrs.colW) blocks[blocks.length - 1].colW = String(cell.attrs.colW)

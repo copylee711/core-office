@@ -19,25 +19,47 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
     const reserved=()=>Math.min(capacity*0.43,reserves[pages]||0)
     let pageStart = 0,
       end = capacity-reserved()
-    function next(pos: number, y: number) {
+    let activeTableHeaders: HTMLElement[] = []
+    let activeTableCols = 0
+    function next(pos: number, y: number, repeatHeaders?: HTMLElement[]) {
       const height = Math.max(0, end + reserved() - y + page.top + page.bottom + 24)
       pages++
       pageSections[pages - 1] = curSec
+      const clones = repeatHeaders?.length ? repeatHeaders.map((h) => h.cloneNode(true) as HTMLElement) : []
+      const headerHeight = repeatHeaders?.length
+        ? repeatHeaders.reduce((sum, h) => sum + h.getBoundingClientRect().height / scale, 0)
+        : 0
       deco.push(
         Decoration.widget(
           pos,
           () => {
+            if (!clones.length) {
+              const gap = document.createElement('span')
+              gap.className = 'page-gap'
+              gap.setAttribute('aria-hidden', 'true')
+              gap.style.height = height + 'px'
+              return gap
+            }
+            const wrap = document.createElement('div')
+            wrap.className = 'page-gap-with-header'
+            wrap.setAttribute('aria-hidden', 'true')
+            wrap.contentEditable = 'false'
             const gap = document.createElement('span')
             gap.className = 'page-gap'
-            gap.setAttribute('aria-hidden', 'true')
             gap.style.height = height + 'px'
-            return gap
+            wrap.append(gap)
+            for (const c of clones) {
+              c.classList.add('repeated-table-header')
+              c.removeAttribute('contenteditable')
+              wrap.append(c)
+            }
+            return wrap
           },
-          { side: -1, ignoreSelection: true, key: 'page-' + pos + '-' + height },
+          { side: -1, ignoreSelection: true, key: 'page-' + pos + '-' + height + '-' + clones.length },
         ),
       )
       pageStart = y
-      end = y + capacity-reserved()
+      end = y + Math.max(60, capacity - reserved() - headerHeight)
     }
     // Look ahead across linked paragraphs once, in flow coordinates before page spacers.
     const linkedEnds = new Map<number, number>()
@@ -72,6 +94,17 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
       const top = (box.top - origin.top) / scale,
         bottom = (box.bottom - origin.top) / scale
       if (doc.resolve(offset).depth === 0) {
+        if (node.type.name === 'row') {
+          let rowCols = 0
+          node.forEach((c) => (rowCols += Number(c.attrs.span || 1)))
+          if (rowCols !== activeTableCols) {
+            activeTableCols = rowCols
+            activeTableHeaders = []
+          }
+        } else {
+          activeTableCols = 0
+          activeTableHeaders = []
+        }
         if (node.attrs.secBreak === 'nextPage' || node.attrs.secBreak === 'continuous') {
           curSec++
         }
@@ -83,7 +116,14 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
               (bottom > end + 0.5 &&
                 (node.type.name === 'row' || (node.attrs.keepLines === '1' && bottom - top <= capacity)))))
         ) {
-          next(offset, top)
+          const repeat =
+            node.type.name === 'row' && node.attrs.tblHeader !== '1' && activeTableHeaders.length
+              ? activeTableHeaders
+              : undefined
+          next(offset, top, repeat)
+        }
+        if (node.type.name === 'row' && node.attrs.tblHeader === '1') {
+          activeTableHeaders.push(el)
         }
       }
       if (bottom <= end + 0.5) return

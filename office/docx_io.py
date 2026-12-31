@@ -314,6 +314,12 @@ def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
                         off_v_el = anchor.find(
                             qn("wp:positionV") + "/" + qn("wp:posOffset")
                         )
+                        pos_v_el = anchor.find(qn("wp:positionV"))
+                        if (
+                            pos_v_el is not None
+                            and pos_v_el.get("relativeFrom") == "page"
+                        ):
+                            item["imgAnchor"] = "page"
                         align_h = (
                             align_el.text
                             if align_el is not None and align_el.text
@@ -851,11 +857,27 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
                 raise ValueError("暂不支持嵌套表格，原稿未修改")
             table_rows = []
             raw_widths = []
-            for tr in el._tbl.findall(qn("w:tr")):
+            tbl_fit = None
+            tbl_pr = el._tbl.find(qn("w:tblPr"))
+            if tbl_pr is not None:
+                lay_el = tbl_pr.find(qn("w:tblLayout"))
+                w_el = tbl_pr.find(qn("w:tblW"))
+                lay_type = lay_el.get(qn("w:type")) if lay_el is not None else ""
+                w_type = w_el.get(qn("w:type")) if w_el is not None else ""
+                if lay_type == "fixed":
+                    tbl_fit = "fixed"
+                elif lay_type == "autofit" and w_type == "auto":
+                    tbl_fit = "content"
+                elif lay_type == "autofit" and w_type == "pct":
+                    tbl_fit = "window"
+            for r_tr_idx, tr in enumerate(el._tbl.findall(qn("w:tr"))):
                 tcs = tr.findall(qn("w:tc"))
                 if not tcs:
                     continue
                 tr_h_el = tr.find(qn("w:trPr") + "/" + qn("w:trHeight"))
+                is_tbl_header = (
+                    tr.find(qn("w:trPr") + "/" + qn("w:tblHeader")) is not None
+                )
                 row_h = None
                 if tr_h_el is not None:
                     h_val = tr_h_el.get(qn("w:val"))
@@ -888,6 +910,10 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
                         cell_attrs["vmerge"] = vmerge
                     if i == 1 and row_h is not None:
                         cell_attrs["rowH"] = str(row_h)
+                    if i == 1 and is_tbl_header:
+                        cell_attrs["tblHeader"] = "1"
+                    if i == 1 and r_tr_idx == 0 and tbl_fit:
+                        cell_attrs["tblFit"] = tbl_fit
                     runs = []
                     cell_cmarks = []
                     if vmerge != "continue":
@@ -1199,8 +1225,9 @@ def _run(p, r):
             anchor.append(simple)
             px_val = int(r.get("px", "0"))
             py_val = int(r.get("py", "0"))
+            page_anchor = r.get("imgAnchor") == "page"
             pos_h = OxmlElement("wp:positionH")
-            pos_h.set("relativeFrom", "column")
+            pos_h.set("relativeFrom", "page" if page_anchor else "column")
             if px_val:
                 h_val = OxmlElement("wp:posOffset")
                 h_val.text = str(px_val * 9525)
@@ -1212,7 +1239,7 @@ def _run(p, r):
             pos_h.append(h_val)
             anchor.append(pos_h)
             pos_v = OxmlElement("wp:positionV")
-            pos_v.set("relativeFrom", "paragraph")
+            pos_v.set("relativeFrom", "page" if page_anchor else "paragraph")
             v_val = OxmlElement("wp:posOffset")
             v_val.text = str(py_val * 9525)
             pos_v.append(v_val)
@@ -1914,13 +1941,42 @@ def write_docx(model, revisions=None, comments=None):
                         2400, round((page["w"] - page["left"] - page["right"]) * 15)
                     )
                     col_dxa = max(600, usable_dxa // width)
+                    t_fit = block.get("tblFit")
+                    if t_fit in ("window", "content", "fixed"):
+                        tbl_pr = table._tbl.tblPr
+                        for old_el in list(tbl_pr.findall(qn("w:tblW"))) + list(
+                            tbl_pr.findall(qn("w:tblLayout"))
+                        ):
+                            tbl_pr.remove(old_el)
+                        tw = OxmlElement("w:tblW")
+                        if t_fit == "window":
+                            tw.set(qn("w:w"), "5000")
+                            tw.set(qn("w:type"), "pct")
+                        elif t_fit == "content":
+                            tw.set(qn("w:w"), "0")
+                            tw.set(qn("w:type"), "auto")
+                        else:
+                            row_sum = sum(
+                                int(b.get("colW") or 0) * 15
+                                or col_dxa * int(b.get("span", 1))
+                                for b in model["blocks"][index : index + total]
+                            )
+                            tw.set(qn("w:w"), str(row_sum))
+                            tw.set(qn("w:type"), "dxa")
+                        tbl_pr.append(tw)
+                        tl = OxmlElement("w:tblLayout")
+                        tl.set(qn("w:type"), "fixed" if t_fit == "fixed" else "autofit")
+                        tbl_pr.append(tl)
                 tr_el = OxmlElement("w:tr")
-                if block.get("rowH"):
+                if block.get("rowH") or block.get("tblHeader") == "1":
                     tr_pr = OxmlElement("w:trPr")
-                    tr_h = OxmlElement("w:trHeight")
-                    tr_h.set(qn("w:val"), str(int(block["rowH"]) * 15))
-                    tr_h.set(qn("w:hRule"), "atLeast")
-                    tr_pr.append(tr_h)
+                    if block.get("rowH"):
+                        tr_h = OxmlElement("w:trHeight")
+                        tr_h.set(qn("w:val"), str(int(block["rowH"]) * 15))
+                        tr_h.set(qn("w:hRule"), "atLeast")
+                        tr_pr.append(tr_h)
+                    if block.get("tblHeader") == "1":
+                        tr_pr.append(OxmlElement("w:tblHeader"))
                     tr_el.append(tr_pr)
                 table._tbl.append(tr_el)
             span = int(block.get("span", 1))

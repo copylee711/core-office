@@ -370,18 +370,57 @@ const preview = ref<{
 }>()
 let filename = ''
 
-function findMatchRanges(text: string, query: string, caseSensitive: boolean, wholeWord: boolean) {
-  if (!query) return []
-  const hay = caseSensitive ? text : text.toLowerCase()
-  const needle = caseSensitive ? query : query.toLowerCase()
-  const out: [number, number][] = [],
-    isWord = (ch: string) => /[A-Za-z0-9_]/.test(ch)
-  let i = hay.indexOf(needle)
-  while (i !== -1) {
-    const end = i + needle.length
-    const ok = !wholeWord || ((i === 0 || !isWord(text[i - 1])) && (end >= text.length || !isWord(text[end])))
-    if (ok) out.push([i, end])
-    i = hay.indexOf(needle, i + Math.max(1, needle.length))
+function compileSearchRegex(query: string, caseSensitive: boolean, wholeWord: boolean, useRegex: boolean): RegExp | null {
+  if (!query) return null
+  const flags = caseSensitive ? 'g' : 'gi'
+  let pattern = query
+  if (!useRegex) {
+    // Support Word special search tokens: ^p (paragraph break), ^t (tab), ^# (digit), ^$ (letter)
+    let out = ''
+    for (let i = 0; i < query.length; i++) {
+      if (query[i] === '^' && i + 1 < query.length) {
+        const next = query[i + 1]
+        if (next === 'p') { out += '\\n'; i++; continue }
+        if (next === 't') { out += '\\t'; i++; continue }
+        if (next === '#') { out += '\\d'; i++; continue }
+        if (next === '$') { out += '[A-Za-z]'; i++; continue }
+        if (next === '^') { out += '\\^'; i++; continue }
+      }
+      out += query[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    }
+    pattern = out
+  }
+  if (wholeWord) pattern = `(?<![A-Za-z0-9_])(?:${pattern})(?![A-Za-z0-9_])`
+  try {
+    return new RegExp(pattern, flags)
+  } catch {
+    return null
+  }
+}
+function findMatchRanges(
+  text: string,
+  query: string,
+  caseSensitive: boolean,
+  wholeWord: boolean,
+  useRegex = false,
+  bounds?: [number, number],
+) {
+  const re = compileSearchRegex(query, caseSensitive, wholeWord, useRegex)
+  if (!re) return []
+  const out: [number, number][] = []
+  let m: RegExpExecArray | null
+  let guard = 0
+  while ((m = re.exec(text)) && guard < 2000) {
+    guard++
+    if (!m[0].length) {
+      re.lastIndex++
+      continue
+    }
+    const start = m.index
+    const end = start + m[0].length
+    if (!bounds || (start >= bounds[0] && end <= bounds[1])) {
+      out.push([start, end])
+    }
   }
   return out
 }
@@ -447,7 +486,18 @@ function cursorDecorations(s: EditorState) {
   // Live ephemeral search match decorations.
   if (word.search.query) {
     const txt = plain(toModel(s.doc, word.layout))
-    const ranges = findMatchRanges(txt, word.search.query, word.search.caseSensitive, word.search.wholeWord)
+    const bounds: [number, number] | undefined =
+      word.search.inSelection && !s.selection.empty
+        ? [map.index(s.selection.from), map.index(s.selection.to)]
+        : undefined
+    const ranges = findMatchRanges(
+      txt,
+      word.search.query,
+      word.search.caseSensitive,
+      word.search.wholeWord,
+      word.search.useRegex,
+      bounds,
+    )
     word.search.total = ranges.length
     ranges.forEach(([a, b], idx) => {
       const p1 = map.pos(a),
@@ -1037,11 +1087,14 @@ function selection() {
       word.cellSpan = origin?.spanCols ?? 1
       word.cellRowSpan = origin?.spanRows ?? 1
       const curRowNode = s.doc.child(ctx.rowIndex)
+      const firstRowNode = s.doc.child(ctx.start)
       const curRowDom = view.nodeDOM(ctx.rowPositions[ctx.rowIndex]) as HTMLElement | null
       const curCellDom = origin ? (view.nodeDOM(origin.cellPos) as HTMLElement | null) : null
       word.tableRowH = Number(curRowNode.attrs.rowH || 0) || Math.round(curRowDom?.offsetHeight || 0)
       word.tableColW =
         Number(origin?.cellNode.attrs.colW || 0) || Math.round(curCellDom?.offsetWidth || 0)
+      word.tableFit = String(firstRowNode.attrs.tblFit || 'window')
+      word.tableRepeatHeader = curRowNode.attrs.tblHeader === '1'
       const ts = tableSel.value
       const hasRect = Boolean(
         ts && ts.start === ctx.start && ts.end === ctx.end && (ts.r2 > ts.r1 || ts.c2 > ts.c1),
@@ -1087,6 +1140,8 @@ function selection() {
     word.cellRowSpan = 1
     word.tableRowH = 0
     word.tableColW = 0
+    word.tableFit = ''
+    word.tableRepeatHeader = false
     word.canMerge = false
     word.canMergeDown = false
     word.hasTableRectSel = false
@@ -1107,6 +1162,7 @@ function selection() {
     word.pictureTransp = Number(sel.node.attrs.transp || 0)
     word.pictureBorder = sel.node.attrs.imgBorder || ''
     word.pictureAlign = sel.node.attrs.imgAlign || ''
+    word.pictureAnchor = sel.node.attrs.imgAnchor || ''
   } else word.inPicture = false
   nextTick(refreshPicOverlay)
   const map = offsets(s.doc),
@@ -2018,6 +2074,85 @@ function tableOp(op: string) {
     view.focus()
     return
   }
+  if (op === 'fitWindow' || op === 'fitContent' || op === 'fitFixed') {
+    const modeVal = op === 'fitWindow' ? 'window' : op === 'fitContent' ? 'content' : 'fixed'
+    const usableW = Math.max(240, word.layout.w - word.layout.left - word.layout.right)
+    let colWidths: number[] = []
+    if (op === 'fitContent') {
+      const weights = Array.from({ length: cols }, () => 40)
+      for (const c of tg.cells) {
+        if (!c.isOrigin || c.spanCols !== 1) continue
+        const txt = c.cellNode.textContent || ''
+        let hasImg = false
+        let imgW = 0
+        c.cellNode.descendants((n) => {
+          if (n.type.name === 'picture') {
+            hasImg = true
+            imgW = Math.max(imgW, Number(n.attrs.width || 120))
+          }
+        })
+        const cjk = (txt.match(/[\u4e00-\u9fff]/g) || []).length
+        const ascii = txt.length - cjk
+        const est = Math.max(44, Math.min(480, Math.round(cjk * 15 + ascii * 9 + 26), hasImg ? Math.max(imgW + 16, 80) : 999))
+        if (hasImg) weights[c.colStart] = Math.max(weights[c.colStart], Math.min(usableW - 40, imgW + 16))
+        else weights[c.colStart] = Math.max(weights[c.colStart], est)
+      }
+      const sum = weights.reduce((a, b) => a + b, 0) || 1
+      colWidths =
+        sum > usableW
+          ? weights.map((w) => Math.max(36, Math.round((w * usableW) / sum)))
+          : weights.map((w) => Math.max(36, Math.min(700, w)))
+    } else if (op === 'fitFixed') {
+      const perCol = Math.max(40, Math.round(usableW / cols))
+      colWidths = Array.from({ length: cols }, (_, ci) => {
+        const sample = tg.cells.find((c) => c.colStart === ci && c.spanCols === 1)
+        const existing = Number(sample?.cellNode.attrs.colW || 0)
+        return existing >= 30 ? existing : perCol
+      })
+    }
+    for (let r = start; r <= end; r++) {
+      const rn = s.doc.child(r)
+      tr.setNodeMarkup(rowPositions[r], undefined, { ...rn.attrs, tblFit: r === start ? modeVal : '' })
+    }
+    for (const c of tg.cells) {
+      let nextW = ''
+      if (op !== 'fitWindow') {
+        let sumW = 0
+        for (let k = 0; k < c.spanCols; k++) sumW += colWidths[c.colStart + k] || 80
+        nextW = String(Math.max(30, Math.min(800, sumW)))
+      }
+      if ((c.cellNode.attrs.colW || '') !== nextW) {
+        tr.setNodeMarkup(c.cellPos, undefined, { ...c.cellNode.attrs, colW: nextW })
+      }
+    }
+    if (tr.docChanged) view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
+  if (op === 'toggleRepeatHeader') {
+    const curRowNode = s.doc.child(rowIndex)
+    const turningOn = curRowNode.attrs.tblHeader !== '1'
+    if (turningOn) {
+      // Mark contiguous leading rows from table start through current row as repeating headers.
+      for (let r = start; r <= rowIndex; r++) {
+        const rn = s.doc.child(r)
+        if (rn.attrs.tblHeader !== '1') {
+          tr.setNodeMarkup(rowPositions[r], undefined, { ...rn.attrs, tblHeader: '1' })
+        }
+      }
+    } else {
+      // Unmark from current row through end of table so headers remain a contiguous prefix.
+      for (let r = rowIndex; r <= end; r++) {
+        const rn = s.doc.child(r)
+        if (rn.attrs.tblHeader === '1') {
+          tr.setNodeMarkup(rowPositions[r], undefined, { ...rn.attrs, tblHeader: '' })
+        }
+      }
+    }
+    if (tr.docChanged) view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
   if (op === 'openSplit' || op === 'split') {
     if (!origin) return
     const maxCols = Math.max(1, Math.min(16, 16 - (cols - origin.spanCols)))
@@ -2431,14 +2566,28 @@ function replaceText(find: string, replacement: string, all = false) {
   const s = view.state
   const map = offsets(s.doc)
   const text = plain(toModel(s.doc, word.layout))
-  const matches = findMatchRanges(text, find, word.search.caseSensitive, word.search.wholeWord)
+  const bounds: [number, number] | undefined =
+    word.search.inSelection && !s.selection.empty
+      ? [map.index(s.selection.from), map.index(s.selection.to)]
+      : undefined
+  const matches = findMatchRanges(
+    text,
+    find,
+    word.search.caseSensitive,
+    word.search.wholeWord,
+    word.search.useRegex,
+    bounds,
+  )
   if (!matches.length) return 0
+  const unescapeRepl = (raw: string) =>
+    word.search.useRegex ? raw : raw.replace(/\^t/g, '\t').replace(/\^p/g, '\n')
+  const replVal = unescapeRepl(replacement)
   const tr = s.tr
   if (all) {
     for (const [mStart, mEnd] of [...matches].reverse()) {
       const a = map.pos(mStart),
         b = map.pos(mEnd)
-      tr.insertText(replacement, a, b)
+      tr.insertText(replVal, a, b)
     }
     view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
     view.focus()
@@ -2452,11 +2601,98 @@ function replaceText(find: string, replacement: string, all = false) {
     matches[0]
   const a = map.pos(hit[0]),
     b = map.pos(hit[1])
-  tr.insertText(replacement, a, b)
-  tr.setSelection(TextSelection.create(tr.doc, a, a + replacement.length))
+  tr.insertText(replVal, a, b)
+  tr.setSelection(TextSelection.create(tr.doc, a, a + replVal.length))
   view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
   view.focus()
   return 1
+}
+function goToTarget(spec: string) {
+  if (!view || view.isDestroyed) return
+  const colon = spec.indexOf(':')
+  const kind = colon >= 0 ? spec.slice(0, colon) : 'page'
+  const val = (colon >= 0 ? spec.slice(colon + 1) : spec).trim()
+  const s = view.state
+  if (kind === 'page') {
+    const n = Math.max(1, Math.min(word.pages, Math.floor(Number(val) || 1)))
+    if (root.value) {
+      root.value.scrollTop = (n - 1) * (word.layout.h + 24) * props.factor
+      pageNumber()
+    }
+    return
+  }
+  if (kind === 'heading') {
+    const idx = Math.max(1, Math.floor(Number(val) || 1)) - 1
+    const h = word.headings[idx]
+    if (!h) {
+      error.value = '未找到指定序号的标题'
+      return
+    }
+    select(h.offset, h.offset)
+    return
+  }
+  if (kind === 'bookmark') {
+    const targets = indexPaper(s.doc, word.layout).targets.filter((t) => t.kind === '书签')
+    const found =
+      targets.find((t) => t.text.toLowerCase() === val.toLowerCase()) ??
+      targets[Math.max(0, (Math.floor(Number(val)) || 1) - 1)]
+    if (!found) {
+      error.value = '未找到指定书签'
+      return
+    }
+    gotoPaper(found.pos)
+    return
+  }
+  if (kind === 'note' || kind === 'endnote') {
+    const label = kind === 'endnote' ? '尾注' : '脚注'
+    const targets = indexPaper(s.doc, word.layout).targets.filter((t) => t.kind === label)
+    const found = targets[Math.max(0, (Math.floor(Number(val)) || 1) - 1)]
+    if (!found) {
+      error.value = `未找到第 ${val || 1} 条${label}`
+      return
+    }
+    gotoPaper(found.pos)
+    return
+  }
+  if (kind === 'table') {
+    const tablePositions: number[] = []
+    let pos = 0
+    let inTbl = false
+    for (let i = 0; i < s.doc.childCount; i++) {
+      const ch = s.doc.child(i)
+      if (ch.type.name === 'row') {
+        if (!inTbl) {
+          tablePositions.push(pos + 3)
+          inTbl = true
+        }
+      } else inTbl = false
+      pos += ch.nodeSize
+    }
+    const found = tablePositions[Math.max(0, (Math.floor(Number(val)) || 1) - 1)]
+    if (found === undefined) {
+      error.value = '未找到指定序号的表格'
+      return
+    }
+    gotoPaper(found)
+    return
+  }
+  if (kind === 'section') {
+    const secPositions: number[] = [1]
+    let pos = 0
+    for (let i = 0; i < s.doc.childCount; i++) {
+      const ch = s.doc.child(i)
+      if (ch.attrs.secBreak === 'nextPage' || ch.attrs.secBreak === 'continuous') {
+        secPositions.push(pos + 1)
+      }
+      pos += ch.nodeSize
+    }
+    const found = secPositions[Math.max(0, (Math.floor(Number(val)) || 1) - 1)]
+    if (found === undefined) {
+      error.value = '未找到指定分节'
+      return
+    }
+    gotoPaper(found)
+  }
 }
 let paragraphSelection: EditorState['selection']
 const paragraphDraft = ref<Styles>()
@@ -2586,6 +2822,7 @@ function navigateComment(dir: 1 | -1) {
   focusComment(item.seq)
 }
 async function run(k: string, v = '') {
+  if (k === 'goTo') return goToTarget(v)
   if (k === 'commentPrev') return navigateComment(-1)
   if (k === 'commentNext') return navigateComment(1)
   if (k === 'commentFocus') return focusComment(Number(v))
@@ -2618,6 +2855,7 @@ async function run(k: string, v = '') {
       'pictureHeight',
       'pictureBorder',
       'pictureLock',
+      'pictureAnchor',
       'resetPicture',
     ].includes(k) &&
     !readonly.value
@@ -2666,6 +2904,23 @@ async function run(k: string, v = '') {
     } else if (k === 'pictureLock') {
       attrs.lock = v === '0' ? '0' : ''
       if (v !== '0') attrs.height = ''
+    } else if (k === 'pictureAnchor') {
+      attrs.imgAnchor = v === 'page' ? 'page' : ''
+      if (attrs.imgAnchor === 'page') {
+        if (!attrs.wrap || attrs.wrap === 'block') attrs.wrap = 'front'
+        if (!attrs.py) {
+          const domImg = view.nodeDOM(s.selection.from) as HTMLElement | null
+          if (domImg) {
+            const pmRect = view.dom.getBoundingClientRect()
+            const ir = domImg.getBoundingClientRect()
+            const z = props.factor || 1
+            attrs.py = String(Math.max(0, Math.min(900, Math.round((ir.top - pmRect.top) / z))))
+            if (!attrs.px) {
+              attrs.px = String(Math.max(0, Math.min(600, Math.round((ir.left - pmRect.left) / z))))
+            }
+          }
+        }
+      }
     } else if (k === 'resetPicture') {
       attrs.width = '300'
       attrs.height = ''
@@ -2677,6 +2932,7 @@ async function run(k: string, v = '') {
       attrs.px = ''
       attrs.py = ''
       attrs.imgAlign = ''
+      attrs.imgAnchor = ''
     }
     const tr = s.tr.setNodeMarkup(s.selection.from, undefined, attrs)
     tr.setSelection(NodeSelection.create(tr.doc, s.selection.from))
@@ -3790,6 +4046,10 @@ onMounted(() => {
           },
           'Mod-i': command('italic'),
           'Mod-u': command('underline'),
+          'Mod-g': () => {
+            word.nav = '查找'
+            return true
+          },
           'Mod-d': () => {
             if (!readonly.value) openFontDialog()
             return true
@@ -4023,6 +4283,8 @@ watch(
     word.search.query,
     word.search.caseSensitive,
     word.search.wholeWord,
+    word.search.useRegex,
+    word.search.inSelection,
     word.search.activeIndex,
     word.markup,
     word.activeRevision,

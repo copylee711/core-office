@@ -1338,6 +1338,15 @@ function stepDecimal(delta: number) {
       >
       <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'distributeRows')">分布行</button>
       <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'distributeCols')">分布列</button>
+      <button class="cmd" :disabled="!active" @click="toggleMenu('tableFit', $event)">自动调整<ChevronDown /></button>
+      <button
+        class="cmd"
+        :disabled="!active"
+        :class="{ on: word.tableRepeatHeader }"
+        @click="word.run('tableOp', 'toggleRepeatHeader')"
+      >
+        重复标题行
+      </button>
       <button class="cmd" :disabled="!active" @click="toggleMenu('shading', $event)"><PaintBucket />底纹</button>
       <button
         v-for="(icon, k) in { left: AlignLeft, center: AlignCenter, right: AlignRight }"
@@ -1353,6 +1362,14 @@ function stepDecimal(delta: number) {
     </template>
     <template v-else-if="tab === '图片' && fmt === 'docx'">
       <button class="cmd" :disabled="!active" @click="toggleMenu('pictureWrap',$event)"><WrapText />文字环绕<ChevronDown /></button>
+      <button
+        class="cmd"
+        :disabled="!active"
+        :class="{ on: word.pictureAnchor === 'page' }"
+        @click="word.run('pictureAnchor', word.pictureAnchor === 'page' ? 'text' : 'page')"
+      >
+        {{ word.pictureAnchor === 'page' ? '页面固定' : '随文字移动' }}
+      </button>
       <button class="cmd" :disabled="!active" @click="toggleMenu('pictureAlign',$event)"><AlignCenter />对齐<ChevronDown /></button>
       <button class="cmd" :disabled="!active" @click="toggleMenu('pictureRot',$event)"><RotateCcw />旋转<ChevronDown /></button>
       <button class="cmd" :disabled="!active" @click="toggleMenu('pictureCrop',$event)"><BoxSelect />裁剪<ChevronDown /></button>
@@ -1766,6 +1783,18 @@ function stepDecimal(delta: number) {
         <input type="checkbox" v-model="tableFlags" :value="key" />{{label}}
       </label>
       <button :disabled="!active" @click="(word.run('tableOptions',tableFlags.join('')),menu='')">应用到当前表格</button>
+    </div>
+    <div v-else-if="menu==='tableFit'" class="pop pop-menu" :style="popStyle">
+      <div class="pop-title">自动调整表格</div>
+      <button :class="{ active: word.tableFit === 'content' }" :disabled="!active" @click="(word.run('tableOp','fitContent'),menu='')">
+        根据内容自动调整表格
+      </button>
+      <button :class="{ active: !word.tableFit || word.tableFit === 'window' }" :disabled="!active" @click="(word.run('tableOp','fitWindow'),menu='')">
+        根据窗口自动调整表格
+      </button>
+      <button :class="{ active: word.tableFit === 'fixed' }" :disabled="!active" @click="(word.run('tableOp','fitFixed'),menu='')">
+        固定列宽
+      </button>
     </div>
     <div v-else-if="menu==='tableSort'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">按当前列排序 · 保留首行</div>

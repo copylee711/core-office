@@ -1387,3 +1387,82 @@ def test_multi_section_breaks_headers_and_page_numbers_roundtrip():
                 "blocks": [{"runs": [{"t": "x"}]}],
             }
         )
+
+
+def test_table_fit_repeat_header_and_image_page_anchor_roundtrip():
+    import base64
+
+    buf = BytesIO()
+    Image.new("RGB", (40, 30), "#446995").save(buf, format="PNG")
+    img = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    model = {
+        "page": word.PAGE.copy(),
+        "blocks": [
+            {
+                "cell": "1/2",
+                "tblFit": "fixed",
+                "tblHeader": "1",
+                "colW": "180",
+                "runs": [{"t": "编号"}],
+            },
+            {
+                "cell": "2/2",
+                "colW": "360",
+                "runs": [{"t": "说明"}],
+            },
+            {
+                "cell": "1/2",
+                "colW": "180",
+                "runs": [{"t": "1"}],
+            },
+            {
+                "cell": "2/2",
+                "colW": "360",
+                "runs": [{"t": "正文行"}],
+            },
+            {
+                "runs": [
+                    {
+                        "t": "\ufffc",
+                        "img": img,
+                        "width": "120",
+                        "wrap": "front",
+                        "px": "60",
+                        "py": "80",
+                        "imgAnchor": "page",
+                    }
+                ]
+            },
+        ],
+    }
+    word.validate(model)
+    raw = write_docx(model)
+    with ZipFile(BytesIO(raw)) as zf:
+        dxml = zf.read("word/document.xml").decode()
+    assert 'w:tblLayout w:type="fixed"' in dxml
+    assert "<w:tblHeader" in dxml
+    assert 'relativeFrom="page"' in dxml
+
+    restored, warnings = read_docx(raw)
+    assert not warnings
+    assert restored["blocks"][0]["tblFit"] == "fixed"
+    assert restored["blocks"][0]["tblHeader"] == "1"
+    assert "tblHeader" not in restored["blocks"][2]
+    pic_run = restored["blocks"][4]["runs"][0]
+    assert pic_run["imgAnchor"] == "page"
+    assert pic_run["wrap"] == "front"
+
+    # Content autofit roundtrip
+    m_content = deepcopy(model)
+    m_content["blocks"][0]["tblFit"] = "content"
+    r_content, _ = read_docx(write_docx(m_content))
+    assert r_content["blocks"][0]["tblFit"] == "content"
+
+    # Validation rejects tblHeader/tblFit outside table cell and imgAnchor without img.
+    for bad in (
+        {"page": word.PAGE.copy(), "blocks": [{"tblHeader": "1", "runs": [{"t": "x"}]}]},
+        {"page": word.PAGE.copy(), "blocks": [{"tblFit": "fixed", "runs": [{"t": "x"}]}]},
+        {"page": word.PAGE.copy(), "blocks": [{"runs": [{"t": "x", "imgAnchor": "page"}]}]},
+    ):
+        with pytest.raises(ValueError):
+            word.validate(bad)

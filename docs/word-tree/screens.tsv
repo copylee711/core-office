@@ -84,3 +84,7 @@ L08 B03 N12	Core	多节页面设置与取消链接上一节宽屏	section-setup-
 L08 B03 N12	Core	多节页面设置与取消链接上一节窄屏	section-setup-390.png
 L08 B03 N12	Core	分节符与跨节页眉页码画布宽屏	section-canvas-1440.png
 L08 B03 N12	Core	分节符与跨节页眉页码画布窄屏	section-canvas-390.png
+H28	Core	高级查找替换与定位窗格宽屏	advanced-goto-1440.png
+H28	Core	高级查找替换与定位窗格窄屏	advanced-goto-390.png
+T15 T16 I12	Core	跨页重复表头固定列宽与图片页面固定宽屏	advanced-table-header-1440.png
+T15 T16 I12	Core	跨页重复表头固定列宽与图片页面固定窄屏	advanced-table-header-390.png

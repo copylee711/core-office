@@ -2155,23 +2155,51 @@ watch(
     else word.search.query = query.value
   },
 )
-const wordMatches = computed(() => {
+const findTab = ref<'find' | 'goto'>('find')
+const gotoKind = ref<'page' | 'heading' | 'bookmark' | 'note' | 'endnote' | 'table' | 'section'>('page')
+const gotoVal = ref('1')
+const wordMatches = computed<[number, number][]>(() => {
   if (fmt.value !== 'docx' || !query.value) return []
   const body = get('body')
-  const hay = word.search.caseSensitive ? body : body.toLowerCase()
-  const needle = word.search.caseSensitive ? query.value : query.value.toLowerCase()
-  const isWord = (ch: string) => /[A-Za-z0-9_]/.test(ch)
-  const out: number[] = []
-  let i = hay.indexOf(needle)
-  while (i !== -1) {
-    const end = i + needle.length
-    if (
-      !word.search.wholeWord ||
-      ((i === 0 || !isWord(body[i - 1])) && (end >= body.length || !isWord(body[end])))
-    ) {
-      out.push(i)
+  const flags = word.search.caseSensitive ? 'g' : 'gi'
+  let pattern = query.value
+  if (!word.search.useRegex) {
+    let out = ''
+    for (let i = 0; i < query.value.length; i++) {
+      if (query.value[i] === '^' && i + 1 < query.value.length) {
+        const nx = query.value[i + 1]
+        if (nx === 'p') { out += '\\n'; i++; continue }
+        if (nx === 't') { out += '\\t'; i++; continue }
+        if (nx === '#') { out += '\\d'; i++; continue }
+        if (nx === '$') { out += '[A-Za-z]'; i++; continue }
+        if (nx === '^') { out += '\\^'; i++; continue }
+      }
+      out += query.value[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     }
-    i = hay.indexOf(needle, i + Math.max(1, needle.length))
+    pattern = out
+  }
+  if (word.search.wholeWord) pattern = `(?<![A-Za-z0-9_])(?:${pattern})(?![A-Za-z0-9_])`
+  let re: RegExp
+  try {
+    re = new RegExp(pattern, flags)
+  } catch {
+    return []
+  }
+  const useSel = word.search.inSelection && word.selection.end > word.selection.start
+  const selStart = useSel ? [...body].slice(0, word.selection.start).join('').length : 0
+  const selEnd = useSel ? [...body].slice(0, word.selection.end).join('').length : body.length
+  const out: [number, number][] = []
+  let m: RegExpExecArray | null
+  let guard = 0
+  while ((m = re.exec(body)) && guard < 2000) {
+    guard++
+    if (!m[0].length) {
+      re.lastIndex++
+      continue
+    }
+    const start = m.index
+    const end = start + m[0].length
+    if (!useSel || (start >= selStart && end <= selEnd)) out.push([start, end])
   }
   return out
 })
@@ -2206,8 +2234,8 @@ function locate(k: string, step = 0) {
     const n = wordMatches.value.length
     matchCursor.value = (matchCursor.value + step + n) % n
     word.search.activeIndex = matchCursor.value
-    const i = wordMatches.value[matchCursor.value]
-    word.select(i, i + query.value.length)
+    const [a, b] = wordMatches.value[matchCursor.value]
+    word.select(a, b)
   }
 }
 function doReplace(all = false) {
@@ -2629,9 +2657,33 @@ const rightRailButtons = computed(() =>
           </button>
         </div>
         <section v-if="fmt !== 'docx' || word.nav === '查找'" class="find-panel">
+          <div v-if="fmt === 'docx'" class="find-tabs" role="tablist">
+            <button type="button" role="tab" :aria-selected="findTab === 'find'" :class="{ active: findTab === 'find' }" @click="findTab = 'find'">查找与替换</button>
+            <button type="button" role="tab" :aria-selected="findTab === 'goto'" :class="{ active: findTab === 'goto' }" @click="findTab = 'goto'">定位</button>
+          </div>
+          <template v-if="fmt === 'docx' && findTab === 'goto'">
+            <label>定位目标
+              <select v-model="gotoKind" aria-label="定位目标">
+                <option value="page">页</option>
+                <option value="section">节</option>
+                <option value="heading">标题</option>
+                <option value="bookmark">书签</option>
+                <option value="table">表格</option>
+                <option value="note">脚注</option>
+                <option value="endnote">尾注</option>
+              </select>
+            </label>
+            <label>{{ gotoKind === 'bookmark' ? '书签名称或序号' : '目标序号' }}
+              <input v-model="gotoVal" aria-label="定位值" :placeholder="gotoKind === 'bookmark' ? '输入书签名或序号' : '输入正整数序号'" @keydown.enter="word.run('goTo', gotoKind + ':' + gotoVal)" />
+            </label>
+            <div class="find-actions">
+              <button class="primary" type="button" @click="word.run('goTo', gotoKind + ':' + gotoVal)">转到</button>
+            </div>
+          </template>
+          <template v-else>
           <input
             autofocus
-            placeholder="查找内容"
+            placeholder="查找内容（支持 ^p ^t ^#）"
             v-model="query"
             @keydown.enter="locate(results[0] || 'body', 1)"
           />
@@ -2644,6 +2696,13 @@ const rightRailButtons = computed(() =>
           <div v-if="fmt === 'docx'" class="find-opts">
             <label><input type="checkbox" v-model="word.search.caseSensitive" />区分大小写</label>
             <label><input type="checkbox" v-model="word.search.wholeWord" />全字匹配</label>
+            <label><input type="checkbox" v-model="word.search.useRegex" />正则表达式</label>
+            <label><input type="checkbox" v-model="word.search.inSelection" />仅所选内容</label>
+          </div>
+          <div v-if="fmt === 'docx'" class="find-specials">
+            <button type="button" title="插入段落标记 ^p" @click="query += '^p'">^p 段落</button>
+            <button type="button" title="插入制表符 ^t" @click="query += '^t'">^t 制表</button>
+            <button type="button" title="插入任意数字 ^#" @click="query += '^#'">^# 数字</button>
           </div>
           <div class="find-actions">
             <template v-if="fmt === 'docx' && wordMatches.length">
@@ -2670,15 +2729,15 @@ const rightRailButtons = computed(() =>
 
           <template v-if="fmt === 'docx'">
             <button
-              v-for="(offset, i) in wordMatches.slice(0, 200)"
-              :key="offset"
+              v-for="([mStart, mEnd], i) in wordMatches.slice(0, 200)"
+              :key="mStart + '-' + mEnd"
               class="search-context"
               :class="{ active: i === matchCursor }"
               @click="locate('body', i - matchCursor)"
             >
-              {{ get('body').slice(Math.max(0, offset - 10), offset)
-              }}<mark>{{ get('body').slice(offset, offset + query.length) }}</mark
-              >{{ get('body').slice(offset + query.length, offset + query.length + 14) }}
+              {{ get('body').slice(Math.max(0, mStart - 10), mStart)
+              }}<mark>{{ get('body').slice(mStart, mEnd) }}</mark
+              >{{ get('body').slice(mEnd, mEnd + 14) }}
             </button>
             <p v-if="query && !wordMatches.length">未找到匹配内容</p>
           </template>
@@ -2688,6 +2747,7 @@ const rightRailButtons = computed(() =>
             </button>
             <p v-if="query && !results.length">未找到匹配内容</p></template
           >
+          </template>
         </section>
         <section v-else-if="word.nav === '页面'" class="nav-pages">
           <button
@@ -3302,6 +3362,18 @@ const rightRailButtons = computed(() =>
                   <option value="behind">衬于文字下方</option>
                   <option value="front">浮于文字上方</option>
                   <option value="block">上下型</option>
+                </select></label
+              >
+              <label
+                >位置锚点
+                <select
+                  aria-label="图片位置锚点"
+                  :disabled="readonly"
+                  :value="word.pictureAnchor || 'text'"
+                  @change="word.run('pictureAnchor', ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="text">随文字移动</option>
+                  <option value="page">在页面上固定位置</option>
                 </select></label
               >
               <label

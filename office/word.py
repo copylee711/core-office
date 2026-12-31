@@ -45,6 +45,8 @@ PARA = {
     "vmerge": r"restart|continue",
     "rowH": r"[1-9]\d{1,2}",
     "colW": r"[1-9]\d{1,2}",
+    "tblFit": r"window|content|fixed",
+    "tblHeader": "1",
     "align": "left|right|center|justify",
     "style": "h[1-6]|compact|quote",
     "list": "bullet|number",
@@ -86,6 +88,7 @@ RUN = {
     "transp": r"[1-9]\d?",
     "imgBorder": r"#[0-9a-fA-F]{6}:[1-6]",
     "imgAlign": r"left|center|right",
+    "imgAnchor": r"text|page",
     "bold": "1|0",
     "italic": "1|0",
     "underline": "1|0",
@@ -106,6 +109,8 @@ LABELS = {
     "vmerge": "纵向合并",
     "rowH": "行高",
     "colW": "列宽",
+    "tblFit": "表格自动调整",
+    "tblHeader": "重复标题行",
     "wrap": "文字环绕",
     "alt": "替换文字",
     "img": "图片",
@@ -119,6 +124,7 @@ LABELS = {
     "transp": "图片透明度",
     "imgBorder": "图片边框",
     "imgAlign": "图片对齐",
+    "imgAnchor": "图片定位锚点",
     "align": "对齐",
     "style": "段落样式",
     "list": "列表",
@@ -455,6 +461,8 @@ def validate(model):
                 and "vmerge" not in p
                 and "rowH" not in p
                 and "colW" not in p
+                and "tblFit" not in p
+                and "tblHeader" not in p
             )
             table_cols = 0
             active_v = {}
@@ -533,6 +541,7 @@ def validate(model):
                     "transp",
                     "imgBorder",
                     "imgAlign",
+                    "imgAnchor",
                 )
             ):
                 require("img" in r)

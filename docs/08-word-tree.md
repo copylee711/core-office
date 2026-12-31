@@ -78,6 +78,8 @@ C05/C17/N14/R03/R13/R14 运行 `npm run accept -- --ref-comment-cases` 在 1440�
 
 L08/B03/N12 运行 `npm run accept -- --section-cases` 在 1440×900 与 390×844 完成双端回归：下一页与连续分节符（表格内禁止插入）、按节独立页面设置（方向、分栏、`链接到上一节` 开关、独立页眉/页脚、按节页码格式与续前节/起始页码重启），并导出 `output/playwright/section-edited.docx` 验证 `w:sectPr`、`w:val="continuous"`、`is_linked_to_previous` 与按节 `w:pgNumType` 往返一致。`tests/test_word.py::test_multi_section_breaks_headers_and_page_numbers_roundtrip` 已覆盖边界与往返。
 
+T15/T16/I12/H28 运行 `npm run accept -- --advanced-edit-cases` 在 1440×900 与 390×844 完成双端回归：高级查找替换（特殊字符 `^p`/`^t`/`^#`/`^$`、正则、仅所选内容替换）与多目标定位（页/节/标题/书签/表格/脚注/尾注），浮动图片“随文字移动”与“在页面上固定位置”切换（保留当前坐标且前插段落不位移，`wp:positionV/@relativeFrom="page"` 往返），表格自动调整（内容/窗口/固定列宽，`w:tblLayout` + `w:tblW` 往返）与跨页重复表头（纯装饰克隆不污染正文与选区，`w:tblHeader` 往返），并导出 `output/playwright/advanced-edit.docx` 验证往返一致。`tests/test_word.py::test_table_fit_repeat_header_and_image_page_anchor_roundtrip` 已覆盖边界与往返。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题
