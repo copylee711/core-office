@@ -33,6 +33,29 @@ def field(p, code, result):
     add(p.add_run()._r, "fldChar", fldCharType="end")
 
 
+def roman_lower(n: int) -> str:
+    parts = []
+    for val, sym in (
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ):
+        while n >= val:
+            parts.append(sym)
+            n -= val
+    return "".join(parts) or str(n)
+
+
 class PaperWriter:
     def __init__(self, doc, model, align):
         self.doc = doc
@@ -40,6 +63,10 @@ class PaperWriter:
         self.notes = OxmlElement("w:footnotes")
         for n, kind in [(-1, "separator"), (0, "continuationSeparator")]:
             node = add(self.notes, "footnote", id=n, type=kind)
+            add(add(add(node, "p"), "r"), kind)
+        self.endnotes = OxmlElement("w:endnotes")
+        for n, kind in [(-1, "separator"), (0, "continuationSeparator")]:
+            node = add(self.endnotes, "endnote", id=n, type=kind)
             add(add(add(node, "p"), "r"), kind)
         self.targets = {}
         self.numbers = {}
@@ -98,15 +125,21 @@ class PaperWriter:
                 if "paper" not in r:
                     continue
                 kind, key, val, *_ = json.loads(r["paper"])
-                if kind in ("note", "caption"):
-                    label = "note" if kind == "note" else val
+                if kind in ("note", "endnote", "caption"):
+                    label = kind if kind in ("note", "endnote") else val
                     counts[label] = counts.get(label, 0) + 1
-                    num = str(counts[label])
+                    num = (
+                        roman_lower(counts[label])
+                        if kind == "endnote"
+                        else str(counts[label])
+                    )
                     if kind == "caption":
                         self.captions[key] = text
                     self.targets[key] = (
                         ("Cn", num)
                         if kind == "note"
+                        else ("Ce", num)
+                        if kind == "endnote"
                         else ("Cc", f"({num})" if val == "公式" else val + " " + num)
                     )
 
@@ -161,6 +194,20 @@ class PaperWriter:
             t = add(add(para, "r"), "t")
             t.set(qn("xml:space"), "preserve")
             t.text = " " + val
+        elif kind == "endnote":
+            mark = self.start(p, "Ce" + key)
+            n = len(self.endnotes) - 1
+            run = p.add_run()
+            run.font.superscript = True
+            add(run._r, "endnoteReference", id=n)
+            self.end(p, mark)
+            para = add(add(self.endnotes, "endnote", id=n), "p")
+            run = add(para, "r")
+            add(add(run, "rPr"), "vertAlign", val="superscript")
+            add(run, "endnoteRef")
+            t = add(add(para, "r"), "t")
+            t.set(qn("xml:space"), "preserve")
+            t.text = " " + val
         elif kind == "caption":
             mark = self.start(p, "Cc" + key)
             self.counts[val] = n = self.counts.get(val, 0) + 1
@@ -198,7 +245,11 @@ class PaperWriter:
                 prefix = "Cb"
                 result = self.numbers[key]
             code = (
-                "PAGEREF" if val == "page" else "NOTEREF" if prefix == "Cn" else "REF"
+                "PAGEREF"
+                if val == "page"
+                else "NOTEREF"
+                if prefix in ("Cn", "Ce")
+                else "REF"
             )
             switch = r" \n" if val == "number" and prefix == "Ch" else ""
             if opts[0] == "1":
@@ -206,8 +257,8 @@ class PaperWriter:
             field(p, f"{code} {prefix}{key}{switch}", "?" if val == "page" else result)
 
     def finish(self):
+        package = self.doc.part.package
         if len(self.notes) > 2:
-            package = self.doc.part.package
             part = Part(
                 PackURI("/word/footnotes.xml"),
                 CT.WML_FOOTNOTES,
@@ -215,6 +266,14 @@ class PaperWriter:
                 package,
             )
             self.doc.part.relate_to(part, RT.FOOTNOTES)
+        if len(self.endnotes) > 2:
+            epart = Part(
+                PackURI("/word/endnotes.xml"),
+                CT.WML_ENDNOTES,
+                etree.tostring(self.endnotes, encoding="UTF-8", xml_declaration=True),
+                package,
+            )
+            self.doc.part.relate_to(epart, RT.ENDNOTES)
 
 
 def pack(data):
@@ -268,18 +327,30 @@ class PaperReader:
         self.anchors = {}
         self.skip = set()
         notes = {}
+        endnotes = {}
         for rel in doc.part.rels.values():
-            if rel.reltype != RT.FOOTNOTES or rel.is_external:
+            if rel.is_external:
                 continue
-            root = etree.fromstring(
-                rel.target_part.blob,
-                etree.XMLParser(resolve_entities=False, no_network=True),
-            )
-            for item in root.findall(qn("w:footnote")):
-                text = "".join(t.text or "" for t in item.iter(qn("w:t"))).strip()
-                if len(text) > 800:
-                    warnings.add("脚注仅保留前 800 字")
-                notes[item.get(qn("w:id"))] = text[:800]
+            if rel.reltype == RT.FOOTNOTES:
+                root = etree.fromstring(
+                    rel.target_part.blob,
+                    etree.XMLParser(resolve_entities=False, no_network=True),
+                )
+                for item in root.findall(qn("w:footnote")):
+                    text = "".join(t.text or "" for t in item.iter(qn("w:t"))).strip()
+                    if len(text) > 800:
+                        warnings.add("脚注仅保留前 800 字")
+                    notes[item.get(qn("w:id"))] = text[:800]
+            elif rel.reltype == RT.ENDNOTES:
+                root = etree.fromstring(
+                    rel.target_part.blob,
+                    etree.XMLParser(resolve_entities=False, no_network=True),
+                )
+                for item in root.findall(qn("w:endnote")):
+                    text = "".join(t.text or "" for t in item.iter(qn("w:t"))).strip()
+                    if len(text) > 800:
+                        warnings.add("尾注仅保留前 800 字")
+                    endnotes[item.get(qn("w:id"))] = text[:800]
         body = doc.element.body
         # Native automatic tables are often wrapped in a block content control.
         # Unwrap only TOCs. The editor supplies its own title.
@@ -319,7 +390,7 @@ class PaperReader:
                     (
                         n
                         for n in reversed(marks.values())
-                        if n.startswith(("Cn", "Cc", "Ct"))
+                        if n.startswith(("Cn", "Ce", "Cc", "Ct"))
                     ),
                     "",
                 )
@@ -335,6 +406,18 @@ class PaperReader:
                         self.atom(node, ["note", uid, notes[key]], warnings)
                     else:
                         warnings.add("缺少脚注正文")
+                end_ref = node.find(qn("w:endnoteReference"))
+                if end_ref is not None:
+                    key = end_ref.get(qn("w:id"))
+                    if endnotes.get(key):
+                        uid = (
+                            mark[2:]
+                            if mark.startswith("Ce")
+                            else f"End{i}_{len(self.fields)}"
+                        )
+                        self.atom(node, ["endnote", uid, endnotes[key]], warnings)
+                    else:
+                        warnings.add("缺少尾注正文")
                 if node.tag == qn("w:fldSimple"):
                     d = self.decode(node.get(qn("w:instr"), ""), mark, bookmarks)
                     if d:
@@ -438,7 +521,9 @@ class PaperReader:
         if op in ("REF", "PAGEREF", "NOTEREF"):
             key = bookmarks.get(
                 name,
-                name[2:] if name.startswith(("Ch", "Cc", "Cn", "Cf", "Cb")) else "",
+                name[2:]
+                if name.startswith(("Ch", "Cc", "Cn", "Ce", "Cf", "Cb"))
+                else "",
             )
             if key:
                 mode = (

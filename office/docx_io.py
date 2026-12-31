@@ -84,10 +84,10 @@ def _check(data, warnings):
                     warnings.add("保留支持的超链接，不请求外部资源")
         body = package.read("word/document.xml")
         if re.search(
-            rb"<w:(?:endnoteReference|commentReference|commentRangeStart)\b",
+            rb"<w:(?:commentReference|commentRangeStart)\b",
             body,
         ):
-            warnings.add("原文件的尾注或批注不会导入")
+            warnings.add("原文件的批注不会导入")
         if re.search(
             rb"<w:(?:moveFrom|moveTo|rPrChange|pPrChange|tblGridChange|trPrChange|tcPrChange|sectPrChange)\b",
             body,
@@ -180,11 +180,15 @@ def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
         warnings.add("自定义样式按通用文字处理")
     num = p._p.xpath("./w:pPr/w:numPr/w:numId/@w:val")
     if num and num[0] != "0":
-        attrs["list"], variant = numbers.get(num[0], ("number", None))
+        info = numbers.get(num[0], ("number", None, 1))
+        attrs["list"], variant = info[0], info[1]
         if variant:
             attrs["listStyle"] = variant
         else:
             warnings.add("部分编号或项目符号样式已简化")
+        if attrs["list"] == "number":
+            attrs["_numId"] = num[0]
+            attrs["_numStart"] = str(info[2])
     p_shd = p._p.xpath("./w:pPr/w:shd/@w:fill")
     if p_shd and re.fullmatch("[a-fA-F0-9]{6}", p_shd[0]):
         attrs["shading"] = "#" + p_shd[0].upper()
@@ -618,6 +622,24 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                     lines.append(text)
             if lines:
                 page[key] = re.sub(r"[\x00-\x1f]", "", " ".join(lines))[:200]
+        if sec0.different_first_page_header_footer:
+            page["diffFirst"] = "1"
+            for part, key in (
+                (sec0.first_page_header, "headerFirst"),
+                (sec0.first_page_footer, "footerFirst"),
+            ):
+                lines = [t for para in part.paragraphs if (t := _footer_text(para))]
+                if lines:
+                    page[key] = re.sub(r"[\x00-\x1f]", "", " ".join(lines))[:200]
+        if doc.settings.odd_and_even_pages_header_footer:
+            page["diffOddEven"] = "1"
+            for part, key in (
+                (sec0.even_page_header, "headerEven"),
+                (sec0.even_page_footer, "footerEven"),
+            ):
+                lines = [t for para in part.paragraphs if (t := _footer_text(para))]
+                if lines:
+                    page[key] = re.sub(r"[\x00-\x1f]", "", " ".join(lines))[:200]
         pgnum = sec0._sectPr.find(qn("w:pgNumType"))
         if pgnum is not None:
             fmt = pgnum.get(qn("w:fmt"), "decimal")
@@ -653,15 +675,33 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                         ),
                         None,
                     )
+                    start_el = abstract.find(".//" + qn("w:start"))
+                    start_val = (
+                        int(start_el.get(qn("w:val")))
+                        if start_el is not None
+                        and (start_el.get(qn("w:val")) or "").isdigit()
+                        else 1
+                    )
                     formats[abstract.get(qn("w:abstractNumId"))] = (
                         "bullet" if kind == "bullet" else "number",
                         style,
+                        max(1, min(9999, start_val)),
                     )
             for num in root.findall(qn("w:num")):
                 aid = num.find(qn("w:abstractNumId"))
                 if aid is not None:
-                    numbers[num.get(qn("w:numId"))] = formats.get(
-                        aid.get(qn("w:val")), ("number", None)
+                    base_kind, base_style, base_start = formats.get(
+                        aid.get(qn("w:val")), ("number", None, 1)
+                    )
+                    ov = num.find(
+                        qn("w:lvlOverride") + "/" + qn("w:startOverride")
+                    )
+                    if ov is not None and (ov.get(qn("w:val")) or "").isdigit():
+                        base_start = max(1, min(9999, int(ov.get(qn("w:val")))))
+                    numbers[num.get(qn("w:numId"))] = (
+                        base_kind,
+                        base_style,
+                        base_start,
                     )
     blocks = []
     for el in doc.iter_inner_content():
@@ -801,6 +841,23 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
         require(len(blocks) <= 3000)
     if not blocks:
         blocks = [{"runs": []}]
+    prev_num_id = None
+    prev_list_style = None
+    for blk in blocks:
+        nid = blk.pop("_numId", None)
+        nstart = blk.pop("_numStart", None)
+        if blk.get("list") == "number" and nid:
+            cur_style = blk.get("listStyle") or "decimal"
+            if nid != prev_num_id and (
+                (nstart and nstart != "1")
+                or (prev_num_id is not None and cur_style == prev_list_style)
+            ):
+                blk["listStart"] = nstart or "1"
+            prev_num_id = nid
+            prev_list_style = cur_style
+        else:
+            prev_num_id = None
+            prev_list_style = None
     if rev_log:
         authors = "、".join(dict.fromkeys(item["author"] for item in rev_log))[:80]
         warnings.add(
@@ -980,7 +1037,7 @@ def _run(p, r):
         run._r.get_or_add_rPr().append(shd)
 
 
-def _numbering(doc, style):
+def _numbering(doc, style, start=1):
     root = doc.part.numbering_part.element
     aid = (
         max(
@@ -993,7 +1050,7 @@ def _numbering(doc, style):
     level = etree.SubElement(definition, qn("w:lvl"))
     level.set(qn("w:ilvl"), "0")
     for tag, val in (
-        ("start", "1"),
+        ("start", str(max(1, min(9999, start)))),
         ("numFmt", NUM_FORMAT.get(style, "bullet")),
         ("lvlText", BULLETS.get(style, "%1、" if style == "cjk" else "%1.")),
     ):
@@ -1002,7 +1059,15 @@ def _numbering(doc, style):
     indent.set(qn("w:left"), "420")
     indent.set(qn("w:hanging"), "360")
     root.insert(root.index(root.find(qn("w:num"))), definition)
-    return root.add_num(aid).numId
+    num_el = root.add_num(aid)
+    if start != 1:
+        ov = OxmlElement("w:lvlOverride")
+        ov.set(qn("w:ilvl"), "0")
+        so = OxmlElement("w:startOverride")
+        so.set(qn("w:val"), str(max(1, min(9999, start))))
+        ov.append(so)
+        num_el.append(ov)
+    return num_el.numId
 
 
 def _watermark(section, text):
@@ -1210,6 +1275,22 @@ def write_docx(model, revisions=None):
         _watermark(section, page["watermark"])
     if page.get("footer"):
         section.footer.paragraphs[0].text = page["footer"]
+    if page.get("diffFirst") == "1":
+        section.different_first_page_header_footer = True
+        if page.get("headerFirst"):
+            section.first_page_header.is_linked_to_previous = False
+            section.first_page_header.paragraphs[0].text = page["headerFirst"]
+        if page.get("footerFirst"):
+            section.first_page_footer.is_linked_to_previous = False
+            section.first_page_footer.paragraphs[0].text = page["footerFirst"]
+    if page.get("diffOddEven") == "1":
+        doc.settings.odd_and_even_pages_header_footer = True
+        if page.get("headerEven"):
+            section.even_page_header.is_linked_to_previous = False
+            section.even_page_header.paragraphs[0].text = page["headerEven"]
+        if page.get("footerEven"):
+            section.even_page_footer.is_linked_to_previous = False
+            section.even_page_footer.paragraphs[0].text = page["footerEven"]
     if page.get("pageFormat") or page.get("pageStart"):
         pgnum = OxmlElement("w:pgNumType")
         if page.get("pageFormat"):
@@ -1341,7 +1422,19 @@ def write_docx(model, revisions=None):
             tr_el = None
             p = doc.add_paragraph()
         next_style = block.get("listStyle") if block.get("list") else None
-        if next_style != variant:
+        list_start = int(block["listStart"]) if block.get("listStart") else None
+        if list_start is not None and block.get("list") == "number":
+            variant = next_style or "decimal"
+            num_id = _numbering(doc, variant, list_start)
+        elif not block.get("list"):
+            variant = None
+            num_id = None
+        elif next_style != variant and not (
+            block.get("list") == "number"
+            and not next_style
+            and variant == "decimal"
+            and num_id is not None
+        ):
             variant = next_style
             num_id = _numbering(doc, variant) if variant else None
         mark = paper.start(p, "Ch" + block["anchor"]) if block.get("anchor") else None

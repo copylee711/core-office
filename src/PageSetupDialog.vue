@@ -19,6 +19,12 @@ const leftCm = ref(pxToCm(word.layout.left))
 const rightCm = ref(pxToCm(word.layout.right))
 const header = ref(word.layout.header || '')
 const footer = ref(word.layout.footer || '')
+const diffFirst = ref(word.layout.diffFirst === '1')
+const diffOddEven = ref(word.layout.diffOddEven === '1')
+const headerFirst = ref(word.layout.headerFirst || '')
+const footerFirst = ref(word.layout.footerFirst || '')
+const headerEven = ref(word.layout.headerEven || '')
+const footerEven = ref(word.layout.footerEven || '')
 const pageNum = ref(word.layout.pageNum || '')
 const watermark = ref(word.layout.watermark || '')
 const bg = ref(word.layout.bg || '')
@@ -81,6 +87,12 @@ function applyAll(closeAfter = true) {
     word.run('pageProp', 'colRule=' + (cols.value !== '1' && colRule.value ? '1' : ''))
     word.run('pageProp', 'header=' + header.value)
     word.run('pageProp', 'footer=' + footer.value)
+    word.run('pageProp', 'diffFirst=' + (diffFirst.value ? '1' : ''))
+    word.run('pageProp', 'diffOddEven=' + (diffOddEven.value ? '1' : ''))
+    word.run('pageProp', 'headerFirst=' + (diffFirst.value ? headerFirst.value : ''))
+    word.run('pageProp', 'footerFirst=' + (diffFirst.value ? footerFirst.value : ''))
+    word.run('pageProp', 'headerEven=' + (diffOddEven.value ? headerEven.value : ''))
+    word.run('pageProp', 'footerEven=' + (diffOddEven.value ? footerEven.value : ''))
     word.run('pageProp', 'pageNum=' + pageNum.value)
     word.run('pageProp', 'watermark=' + watermark.value)
     word.run('pageProp', 'bg=' + (bg.value === '#ffffff' ? '' : bg.value))
@@ -158,8 +170,16 @@ onMounted(() => dialog.value?.showModal())
 
           <h3>页眉、页脚与页面外观</h3>
           <div class="para-fields">
+            <label class="para-flag">
+              <input v-model="diffFirst" type="checkbox" aria-label="首页不同" />首页不同
+            </label>
+            <label class="para-flag">
+              <input v-model="diffOddEven" type="checkbox" aria-label="奇偶页不同" />奇偶页不同
+            </label>
+          </div>
+          <div class="para-fields">
             <label
-              >页眉文字
+              >{{ diffOddEven ? '奇数页页眉' : '页眉文字' }}
               <input
                 v-model="header"
                 placeholder="例如：项目计划书"
@@ -168,7 +188,7 @@ onMounted(() => dialog.value?.showModal())
               />
             </label>
             <label
-              >页脚文字
+              >{{ diffOddEven ? '奇数页页脚' : '页脚文字' }}
               <input
                 v-model="footer"
                 placeholder="例如：内部资料"
@@ -176,6 +196,46 @@ onMounted(() => dialog.value?.showModal())
                 @input="word.run('pageProp', 'footer=' + footer)"
               />
             </label>
+            <template v-if="diffFirst">
+              <label
+                >首页页眉
+                <input
+                  v-model="headerFirst"
+                  aria-label="首页页眉"
+                  placeholder="封面或首页专属页眉（留空则隐藏）"
+                  :maxlength="200"
+                />
+              </label>
+              <label
+                >首页页脚
+                <input
+                  v-model="footerFirst"
+                  aria-label="首页页脚"
+                  placeholder="首页专属页脚"
+                  :maxlength="200"
+                />
+              </label>
+            </template>
+            <template v-if="diffOddEven">
+              <label
+                >偶数页页眉
+                <input
+                  v-model="headerEven"
+                  aria-label="偶数页页眉"
+                  placeholder="例如：第 X 章"
+                  :maxlength="200"
+                />
+              </label>
+              <label
+                >偶数页页脚
+                <input
+                  v-model="footerEven"
+                  aria-label="偶数页页脚"
+                  placeholder="偶数页页脚文字"
+                  :maxlength="200"
+                />
+              </label>
+            </template>
             <label
               >页码位置
               <select v-model="pageNum" @change="word.run('pageProp', 'pageNum=' + pageNum)">

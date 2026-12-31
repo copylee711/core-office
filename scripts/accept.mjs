@@ -76,6 +76,10 @@ try {
     const { checkLayoutCases } = await import('./layout_cases.mjs')
     await checkLayoutCases(open, shot, python)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--structure-cases')) {
+    const { checkStructureCases } = await import('./structure_cases.mjs')
+    await checkStructureCases(open, shot, python)
+    assert.deepEqual(errors, [])
   } else await runFullSuite()
   async function runFullSuite() {
   const a = await open('docx')

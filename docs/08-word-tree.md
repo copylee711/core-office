@@ -72,6 +72,8 @@ E01–E07 运行 `npm run accept -- --equation-cases` 在 1440×900 与 390×844
 
 L01–L04/L06/H08/H10 运行 `npm run accept -- --layout-cases` 在 1440×900 与 390×844 完成双端回归：页面设置弹窗四边厘米页边距、`Legal`/`Executive`/自定义厘米纸张尺寸、偏左/偏右非等宽两栏与栏间距/栏间分隔线、独立分栏符（区分段前分页，表格内禁止插入）、布局页左/右缩进与段前后快捷控件、高级段落弹窗（右侧缩进、悬挂缩进、最小值/固定值磅行距、同样式段间不加距）以及独立 `TabsDialog` 制表位弹窗（厘米位置、左/中/右/小数点对齐、点/虚/下划线前导符、默认制表位与清除），并导出 `output/playwright/layout-edited.docx` 校验 `w:cols`/`w:sep="1"`/`w:equalWidth="0"`/`w:br w:type="column"`/`w:lineRule="exact"`/`w:contextualSpacing`/`w:tabs`/`w:defaultTabStop` 往返一致。`tests/test_word.py::test_layout_columns_breaks_spacing_and_tabs_roundtrip` 已覆盖边界与往返。
 
+C03/N07/B04/H06/H22/H23 运行 `npm run accept -- --structure-cases` 在 1440×900 与 390×844 完成双端回归：原生独立尾注对象（`word/endnotes.xml` + `w:endnoteReference`，小写罗马数字与脚注阿拉伯数字完全分离、文末独立尾注区、前后导航与编辑、交叉引用支持）、首页不同与奇偶页不同页眉页脚（三页文档首页专属页眉且隐藏首页页码、偶数页/奇数页相位切换、`w:titlePg` + `w:evenAndOddHeaders` 往返）、编号列表自定义起始值（1–9999）与重新开始于 1 / 继续编号（宽窄屏均可通过编号库或窄屏更多工具触发，`w:startOverride` 往返），并导出 `output/playwright/structure-edited.docx` 验证再导入一致。`tests/test_word.py::test_endnotes_diff_headers_and_list_start_roundtrip` 已覆盖边界与往返。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题
@@ -92,7 +94,7 @@ L01–L04/L06/H08/H10 运行 `npm run accept -- --layout-cases` 在 1440×900 �
 
 ### 第三批，布局、段落与高级文档链路
 
-- **第三批第一段（`L01`–`L04`、`L06`、`H08`、`H10`）已完成本地实现与 1440/390 双端专项验收**（`--layout-cases`）。接下来继续推进 `C03` 独立尾注链路（原生 `word/endnotes.xml` 双向往返 + 文末区域）、`N07`/`B04` 首页不同与奇偶页不同页眉页脚、以及 `H06`/`H22`/`H23` 列表编号起始值与重新开始编号。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
+- **第三批第一段（`L01`–`L04`、`L06`、`H08`、`H10`）与第二段（`C03` 独立尾注、`N07`/`B04` 首页/奇偶页不同页眉页脚、`H06`/`H22`/`H23` 列表编号起始与重启）均已完成本地实现与 1440/390 双端专项验收**（`--layout-cases`、`--structure-cases`）。下一批建议推进 `C17` 图表目录插入/更新、`N14` 书签创建与跳转、`L08` 分节符与跨节布局，以及 `R03`/`R13`/`R14` 批注前后导航与原生 `word/comments.xml` 读写。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
 
 ## 更新数据
 

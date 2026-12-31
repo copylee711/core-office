@@ -222,6 +222,7 @@ const subStyle = ref({})
 const subTrigger = ref<HTMLElement>()
 const subPanel = ref<HTMLElement>()
 const rows = ref(2), cols = ref(5)
+const listStartVal = ref(1)
 const validTable = computed(() => Number.isInteger(rows.value) && rows.value >= 1 && rows.value <= 20 &&
   Number.isInteger(cols.value) && cols.value >= 1 && cols.value <= 16)
 watch(menu, () => { subMenu.value = '' })
@@ -1470,6 +1471,7 @@ function stepDecimal(delta: number) {
       <button :disabled="!active" @click="(word.run('fontDialog'), (menu = ''))"><SlidersHorizontal />字体设置… (Ctrl+D)</button>
       <hr />
       <div class="pop-title">段落</div>
+      <button :disabled="!active" @click="toggleMenu('numbers', $event)"><ListOrdered />编号与起始值…</button>
       <button :disabled="!active" @click="(word.run('multilist'), (menu = ''))"><ListTree />多级列表</button>
       <button :disabled="!active" :class="{ active: Boolean(prop('first')) }" @click="(set('first', prop('first') ? '' : '28'), (menu = ''))">
         <IndentIncrease />首行缩进
@@ -1636,6 +1638,26 @@ function stepDecimal(delta: number) {
           @click="(word.run('listPreset', 'number:cjk'), (menu = ''))"
         >
           <b>一、二</b><small>中文</small>
+        </button>
+      </div>
+      <hr />
+      <button :disabled="!active" @click="(word.run('listStart', '1'), (menu = ''))">重新开始于 1</button>
+      <button :disabled="!active" @click="(word.run('listStart', ''), (menu = ''))">继续编号</button>
+      <div class="inline-pair" style="padding: 4px 6px; gap: 4px; align-items: center">
+        <input
+          v-model.number="listStartVal"
+          type="number"
+          min="1"
+          max="9999"
+          aria-label="编号起始值"
+          style="width: 68px; padding: 2px 5px; border: 1px solid #cbd5e1; border-radius: 3px"
+        />
+        <button
+          type="button"
+          :disabled="!active"
+          @click="(word.run('listStart', String(Math.max(1, Math.min(9999, Math.round(listStartVal || 1))))), (menu = ''))"
+        >
+          设置编号值
         </button>
       </div>
     </div>

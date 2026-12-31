@@ -24,6 +24,12 @@ PAGE_OPT = {
     "pageFormat",
     "header",
     "footer",
+    "diffFirst",
+    "diffOddEven",
+    "headerFirst",
+    "footerFirst",
+    "headerEven",
+    "footerEven",
     "pageNum",
     "watermark",
     "bg",
@@ -42,6 +48,7 @@ PARA = {
     "style": "h[1-6]|compact|quote",
     "list": "bullet|number",
     "listStyle": "disc|circle|square|decimal|alpha|roman|cjk",
+    "listStart": r"[1-9]\d{0,3}",
     "break": "1",
     "colBreak": "1",
     "keepNext": "1|0",
@@ -114,6 +121,7 @@ LABELS = {
     "style": "段落样式",
     "list": "列表",
     "listStyle": "列表样式",
+    "listStart": "编号起始值",
     "break": "分页",
     "colBreak": "分栏符",
     "keepNext": "与下段同页",
@@ -202,7 +210,7 @@ def validate_paper(value):
         require(len(opts) == 2 and all(x in ("0", "1") for x in opts))
         return
     require(re.fullmatch(PARA["anchor"], key))
-    if kind == "note":
+    if kind in ("note", "endnote"):
         require(not opts and 0 < len(text) <= 800)
     elif kind == "caption":
         require(not opts and text in ("图", "表", "公式"))
@@ -259,8 +267,17 @@ def validate(model):
                         for n in (before, after, indent)
                     )
                 )
-            elif k in ("header", "footer"):
+            elif k in (
+                "header",
+                "footer",
+                "headerFirst",
+                "footerFirst",
+                "headerEven",
+                "footerEven",
+            ):
                 require(len(v) <= 200)
+            elif k in ("diffFirst", "diffOddEven"):
+                require(v in ("", "1"))
             elif k == "watermark":
                 require(len(v) <= 40)
             elif k == "pageNum":
@@ -299,6 +316,8 @@ def validate(model):
         for k, v in p.items():
             if k != "runs":
                 require(k in PARA and type(v) is str and re.fullmatch(PARA[k], v))
+        if "listStart" in p:
+            require(p.get("list") == "number" and 1 <= int(p["listStart"]) <= 9999)
         if "rightIndent" in p:
             require(0 <= int(p["rightIndent"]) <= 480)
         if "line" in p:
@@ -395,7 +414,7 @@ def validate(model):
                 require(len(r) == 2 and r["t"] == "\ufffc")
                 validate_paper(r["paper"])
                 kind, key, *_ = paper_values(r["paper"])
-                if kind in ("note", "caption"):
+                if kind in ("note", "endnote", "caption"):
                     require(key not in targets)
                     targets.add(key)
             if "math" in r or "cite" in r:

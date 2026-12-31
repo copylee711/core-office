@@ -68,3 +68,9 @@ H08 L04 L06	Core	高级段落间距与悬挂缩进宽屏	layout-para-1440.png
 H08 L04 L06	Core	高级段落间距与悬挂缩进窄屏	layout-para-390.png
 H10	Core	制表位弹窗宽屏	layout-tabs-1440.png
 H10	Core	制表位弹窗窄屏	layout-tabs-390.png
+C03	Core	原生独立尾注编辑与导航宽屏	structure-endnote-1440.png
+C03	Core	原生独立尾注编辑与导航窄屏	structure-endnote-390.png
+N07 B04	Core	首页不同与奇偶页页眉页脚宽屏	structure-headers-1440.png
+N07 B04	Core	首页不同与奇偶页页眉页脚窄屏	structure-headers-390.png
+H06 H22 H23	Core	列表编号起始值与重启宽屏	structure-numbering-1440.png
+H06 H22 H23	Core	列表编号起始值与重启窄屏	structure-numbering-390.png

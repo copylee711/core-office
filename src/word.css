@@ -202,6 +202,7 @@
 .word-pages .ProseMirror {
   position: relative;
   isolation: isolate;
+  counter-reset: item;
   font:
     10.5pt/1.5 等线,
     'Microsoft YaHei',
@@ -271,7 +272,7 @@
   margin-left: 28px;
 }
 .ProseMirror p:not(.number) {
-  counter-reset: item;
+  counter-set: item 0;
 }
 .ProseMirror .number {
   counter-increment: item;
@@ -899,7 +900,8 @@
 .link-tools button { flex:none; background:transparent; border-color:transparent; padding:5px }
 @media print { .context-bar.link-tools { display:none } }
 .paper-field {user-select:none;cursor:pointer;white-space:normal}
-.paper-note {font-size:75%;vertical-align:super;color:#185abd;line-height:0;padding:1px}
+.paper-note,.paper-endnote {font-size:75%;vertical-align:super;color:#185abd;line-height:0;padding:1px}
+.paper-endnote {color:#0f6cbd}
 .paper-ref,.paper-caption {background:#eef3f7}
 .paper-ref.broken {color:#b52720}
 .paper-ref:hover,.toc-entry[data-jump]:hover {color:#185abd;text-decoration:underline}
@@ -916,6 +918,7 @@
 .toc-entry .line {border-bottom:1px solid currentColor}
 .page-notes {position:absolute;bottom:var(--bottom);left:var(--left);right:var(--right);pointer-events:auto;overflow:auto;z-index:3}
 .page-notes::before {content:'';display:block;border-top:1px solid #333;width:32%;margin:4px 0 6px}
+.page-endnotes-head {font:600 11px/1.4 system-ui;color:#4b5563;margin:6px 0 2px;border-top:1px dashed #9ca3af;padding-top:4px}
 button.paper-note-box,.paper-note-box {display:block;box-sizing:border-box;width:100%;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 宋体,serif;min-height:0;height:auto;padding:2px 0;color:#222;background:transparent;border:none}
 @media print {.toc-actions{display:none}.paper-ref,.paper-caption{background:none}.paper-note{color:inherit}}
 

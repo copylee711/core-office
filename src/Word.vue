@@ -330,6 +330,24 @@ const pageStyle = computed(() => ({
   '--col-gap': (page.value.colGap || '28') + 'px',
   '--pages': word.pages,
 }))
+function pageHeader(n: number) {
+  const p = page.value
+  if (n === 1 && p.diffFirst === '1') return p.headerFirst || ''
+  if (n % 2 === 0 && p.diffOddEven === '1') return p.headerEven || ''
+  return p.header || ''
+}
+function pageFooter(n: number) {
+  const p = page.value
+  if (n === 1 && p.diffFirst === '1') return p.footerFirst || ''
+  if (n % 2 === 0 && p.diffOddEven === '1') return p.footerEven || ''
+  return p.footer || ''
+}
+function showPageNum(n: number, edge: 'top' | 'bottom') {
+  const p = page.value
+  if (!p.pageNum?.startsWith(edge)) return false
+  if (n === 1 && p.diffFirst === '1') return false
+  return true
+}
 const preview = ref<{ model: WordModel; warnings: string[]; base: number; epoch: number; hash: string }>()
 let filename = ''
 
@@ -532,7 +550,7 @@ function closePaper(){
 function paperAction(action:string,pos=-1){
  const s=view.state
  if(action==='tocUpdate'){layout();return}
- if(action==='note'){openPaper('note',pos);return}
+ if(action==='note'||action==='endnote'){openPaper(action,pos);return}
  if(readonly.value)return
  if(action==='tocDelete'){
   const $at=s.doc.resolve(pos)
@@ -574,7 +592,7 @@ function commitPaper(values:string[],remove=false){
   if(title)content.push(schema.text(' '+title))
   tr.insert(at,schema.nodes.paragraph.create({align:'center',keepNext:above},content))
  }else{
-  if(kind==='note')values=['note',session.initial[1]||identity(),values[0]]
+  if(kind==='note'||kind==='endnote')values=[kind,session.initial[1]||identity(),values[0]]
   if(kind==='ref'){
    const target=session.targets.find(t=>t.pos===Number(values[1]))
    if(!target)return
@@ -603,6 +621,7 @@ function handlePaperClick(e:MouseEvent){
  if(action)paperAction(action,pos)
  else if(jump!==undefined&&!e.altKey)gotoPaper(Number(jump))
  else if(el.classList.contains('paper-note'))paperAction('note',pos)
+ else if(el.classList.contains('paper-endnote'))paperAction('endnote',pos)
  else if(el.classList.contains('paper-ref'))paperAction('ref',pos)
 }
 function reserveNotes(notes:PageNote[]){
@@ -1145,9 +1164,11 @@ function format(k: string, v: string) {
         } else if (k === 'style') {
           attrs.style = v
           attrs.list = ''
+          attrs.listStart = ''
         } else if (k === 'list') {
           attrs.style = ''
           attrs.list = attrs.list === v ? '' : v
+          if (attrs.list !== 'number') attrs.listStart = ''
         } else if (k === 'border') {
           attrs.border = attrs.border === v ? '' : v
         } else attrs[k] = v
@@ -1178,6 +1199,8 @@ function format(k: string, v: string) {
           align: '',
           style: '',
           list: '',
+          listStyle: '',
+          listStart: '',
           indent: '',
           rightIndent: '',
           first: '',
@@ -1204,9 +1227,11 @@ function format(k: string, v: string) {
       } else if (k === 'style') {
         attrs.style = v
         attrs.list = ''
+        attrs.listStart = ''
       } else if (k === 'list') {
         attrs.style = ''
         attrs.list = attrs.list === v ? '' : v
+        if (attrs.list !== 'number') attrs.listStart = ''
       } else if (k === 'border') {
         attrs.border = attrs.border === v ? '' : v
       } else attrs[k] = v
@@ -2929,6 +2954,12 @@ async function run(k: string, v = '') {
     const pk = v.slice(0, eq) as
       | 'header'
       | 'footer'
+      | 'diffFirst'
+      | 'diffOddEven'
+      | 'headerFirst'
+      | 'footerFirst'
+      | 'headerEven'
+      | 'footerEven'
       | 'pageNum'
       | 'watermark'
       | 'bg'
@@ -2944,7 +2975,22 @@ async function run(k: string, v = '') {
       delete word.layout.colGap
     }
     if(pk==='pageNum' && !pv) delete word.layout.pageTotal
-    saveLocal(['pageNum', 'bg', 'cols', 'colGap', 'colRule', 'tabStop'].includes(pk))
+    saveLocal(
+      [
+        'pageNum',
+        'bg',
+        'cols',
+        'colGap',
+        'colRule',
+        'tabStop',
+        'diffFirst',
+        'diffOddEven',
+        'headerFirst',
+        'footerFirst',
+        'headerEven',
+        'footerEven',
+      ].includes(pk),
+    )
     nextTick(layout)
     return
   }
@@ -2975,13 +3021,33 @@ async function run(k: string, v = '') {
   if(k==='modifyStyle'){openPaper('style',-1,v||(/^h[1-6]$/.test(word.attrs.style)?word.attrs.style:'h1'));return}
   if(k==='crossRef'||k==='caption'){openPaper(k==='crossRef'?'ref':'caption');return}
   if(k==='updateFields'){refreshOutline();layout();return}
+  if (k === 'listStart') {
+    if (readonly.value) return
+    const s = view.state
+    const tr = s.tr
+    const startStr = /^[1-9]\d{0,3}$/.test(v) ? v : ''
+    let applied = false
+    s.doc.nodesBetween(s.selection.from, s.selection.to, (node, pos) => {
+      if (!node.isTextblock || applied) return
+      tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        style: '',
+        list: 'number',
+        listStart: startStr,
+      })
+      applied = true
+    })
+    if (tr.docChanged) view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
   if (k === 'listPreset') {
     const s = view.state
     const tr = s.tr
     if (!v || v === 'none') {
       s.doc.nodesBetween(s.selection.from, s.selection.to, (node, pos) => {
         if (node.isTextblock)
-          tr.setNodeMarkup(pos, undefined, { ...node.attrs, list: '', listStyle: '' })
+          tr.setNodeMarkup(pos, undefined, { ...node.attrs, list: '', listStyle: '', listStart: '' })
       })
     } else {
       const [kind, ls] = v.split(':')
@@ -2991,6 +3057,7 @@ async function run(k: string, v = '') {
             ...node.attrs,
             list: kind,
             listStyle: ls && ls !== 'disc' && ls !== 'decimal' ? ls : '',
+            ...(kind !== 'number' ? { listStart: '' } : {}),
           })
       })
     }
@@ -3011,22 +3078,7 @@ async function run(k: string, v = '') {
     return
   }
   if (k === 'endnote') {
-    const s = view.state
-    const full = plain(toModel(s.doc, word.layout))
-    const romans = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x']
-    const existing = full.match(/\[[ivx]+\]/g) || []
-    const label = romans[Math.floor(existing.length / 2)] || String(Math.floor(existing.length / 2) + 1)
-    const sup = schema.marks.script.create({ v: 'sup' })
-    const tr = s.tr.insert(s.selection.to, schema.text(`[${label}]`, [sup]))
-    const endPos = tr.doc.content.size
-    const note = schema.nodes.paragraph.create({ border: existing.length === 0 ? 'bottom' : '' }, [
-      schema.text(`[${label}] `, [sup]),
-      schema.text('尾注说明'),
-    ])
-    tr.insert(endPos, note)
-    tr.setSelection(TextSelection.create(tr.doc, tr.doc.content.size - 4, tr.doc.content.size))
-    view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
-    view.focus()
+    openPaper('endnote')
     return
   }
   if(k==='footnote'){openPaper('note');return}
@@ -3151,6 +3203,7 @@ function enter() {
         ...p.parent.attrs,
         break: '',
         colBreak: '',
+        listStart: '',
         border: '',
         style: p.parent.attrs.style?.startsWith('h') ? '' : p.parent.attrs.style,
       })
@@ -3242,6 +3295,7 @@ function openContextMenu(e: MouseEvent) {
       item('目录设置…','tocSettings',true)
       item('删除目录','tocDelete',true)
     }else if(field.classList.contains('paper-note'))item(readonly.value?'查看脚注':'编辑脚注…','note')
+    else if(field.classList.contains('paper-endnote'))item(readonly.value?'查看尾注':'编辑尾注…','endnote')
     else{
       item('更新域','tocUpdate')
       item('编辑交叉引用…','ref',true)
@@ -3712,7 +3766,7 @@ onMounted(() => {
         tr.doc.descendants((n,pos)=>{
           if(n.type.name==='paper'){
             const data=JSON.parse(n.attrs.paper)
-            if(data[0]==='note'||data[0]==='caption'){
+            if(data[0]==='note'||data[0]==='endnote'||data[0]==='caption'){
               if(seen.has(data[1])){
                 data[1]=identity()
                 tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify(data)})
@@ -3837,8 +3891,8 @@ onBeforeUnmount(() => {
     @click.self="view.focus()"
     @contextmenu.prevent="openContextMenu"
   >
-    <PaperTools v-if="paperSession" :key="paperSession.pos" :kind="paperSession.kind" :initial="paperSession.initial"
-      :targets="paperSession.targets" :stale="paperStale" @close="closePaper" @save="commitPaper" @remove="commitPaper([],true)" @navigate="p=>openPaper('note',p)"/>
+    <PaperTools v-if="paperSession" :key="paperSession.pos + ':' + paperSession.kind" :kind="paperSession.kind" :initial="paperSession.initial"
+      :targets="paperSession.targets" :stale="paperStale" @close="closePaper" @save="commitPaper" @remove="commitPaper([],true)" @navigate="p=>openPaper(paperSession?.kind === 'endnote' ? 'endnote' : 'note',p)"/>
     <ParagraphDialog
       v-if="paragraphDraft"
       :initial="paragraphDraft"
@@ -4000,16 +4054,20 @@ onBeforeUnmount(() => {
           :style="{ top: (n - 1) * (page.h + 24) + 'px' }"
         >
           <div v-if="paperNotes.some(x=>x.page===n)" class="page-notes" :style="{maxHeight:(page.h-page.top-page.bottom)*0.42+'px'}">
-            <button v-for="x in paperNotes.filter(x=>x.page===n)" :key="x.pos" class="paper-note-box" @click="gotoPaper(x.pos);openPaper('note',x.pos)">{{x.num}}　{{x.text}}</button>
+            <button v-for="x in paperNotes.filter(x=>x.kind!=='endnote'&&x.page===n)" :key="'fn-'+x.pos" class="paper-note-box" @click="gotoPaper(x.pos);openPaper('note',x.pos)">{{x.num}}　{{x.text}}</button>
+            <template v-if="n===word.pages && paperNotes.some(x=>x.kind==='endnote')">
+              <div class="page-endnotes-head">尾注</div>
+              <button v-for="x in paperNotes.filter(x=>x.kind==='endnote')" :key="'en-'+x.pos" class="paper-note-box paper-endnote-box" @click="gotoPaper(x.pos);openPaper('endnote',x.pos)">{{x.num}}　{{x.text}}</button>
+            </template>
           </div>
           <div v-if="page.watermark" class="page-watermark" aria-hidden="true">{{ page.watermark }}</div>
-          <template v-for="edge in ['top','bottom']" :key="edge">
-            <div v-if="(edge==='top' ? page.header : page.footer) || page.pageNum?.startsWith(edge)"
+          <template v-for="edge in (['top','bottom'] as const)" :key="edge">
+            <div v-if="(edge==='top' ? pageHeader(n) : pageFooter(n)) || showPageNum(n, edge)"
               :class="edge==='top' ? 'page-header-strip' : 'page-footer-strip'"
               :title="edge==='top' ? '双击编辑页眉' : '双击编辑页脚与页码'"
               @dblclick.stop="panel = '页面属性'">
-              <span>{{ edge==='top' ? page.header : page.footer }}</span>
-              <span v-if="page.pageNum?.startsWith(edge)" class="page-folio" :class="page.pageNum">{{ pageLabel(page,n,word.pages) }}</span>
+              <span>{{ edge==='top' ? pageHeader(n) : pageFooter(n) }}</span>
+              <span v-if="showPageNum(n, edge)" class="page-folio" :class="page.pageNum">{{ pageLabel(page,n,word.pages) }}</span>
             </div>
           </template>
         </div>

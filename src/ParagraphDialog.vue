@@ -49,8 +49,10 @@ function changeLineRule(rule: string) {
 }
 function changeList(e: Event) {
   const v = (e.target as HTMLSelectElement).value
+  const kind = ['disc', 'circle', 'square'].includes(v) ? 'bullet' : v ? 'number' : ''
   set('listStyle', v)
-  set('list', ['disc', 'circle', 'square'].includes(v) ? 'bullet' : v ? 'number' : '')
+  set('list', kind)
+  if (kind !== 'number') set('listStart', '')
 }
 function apply() {
   if (props.stale || readonly.value) return

@@ -8,14 +8,16 @@ import { readonly } from './session'
 const props = defineProps<{ kind: string; initial: string[]; targets: Target[]; stale: boolean }>()
 const emit = defineEmits<{ close: []; save: [string[]]; remove: []; navigate: [number] }>()
 const title = (
-  { note: '脚注', ref: '交叉引用', caption: '插入题注', toc: '目录设置', style: '修改样式' } as Record<
+  { note: '脚注', endnote: '尾注', ref: '交叉引用', caption: '插入题注', toc: '目录设置', style: '修改样式' } as Record<
     string,
     string
   >
 )[props.kind]
+const isNoteKind = props.kind === 'note' || props.kind === 'endnote'
+const noteLabel = props.kind === 'endnote' ? '尾注' : '脚注'
 const dialog = ref<HTMLDialogElement>()
 const note = ref(props.initial[2] || '')
-const notes = props.targets.filter((t) => t.kind === '脚注')
+const notes = props.targets.filter((t) => t.kind === noteLabel)
 const current = notes.findIndex((t) => t.id === props.initial[1])
 const category = ref(
   props.targets.find((t) => t.id && t.id === props.initial[1])?.kind ||
@@ -26,7 +28,7 @@ const category = ref(
 const options = computed(() => props.targets.filter((t) => t.kind === category.value))
 const target = ref(props.targets.find((t) => t.id && t.id === props.initial[1])?.pos ?? options.value[0]?.pos)
 const mode = ref(props.initial[2] || 'text')
-if (category.value === '脚注' && !props.initial.length) mode.value = 'number'
+if ((category.value === '脚注' || category.value === '尾注') && !props.initial.length) mode.value = 'number'
 const link = ref(props.initial[3] !== '0')
 watch(category, () => {
   target.value = options.value[0]?.pos
@@ -47,13 +49,14 @@ const canSave = computed(
   () =>
     !readonly.value &&
     !props.stale &&
-    (props.kind !== 'note' || note.value.trim()) &&
+    (!isNoteKind || note.value.trim()) &&
     (props.kind !== 'ref' || target.value !== undefined),
 )
 function save() {
   if (!canSave.value) return
   switch (props.kind) {
     case 'note':
+    case 'endnote':
       return emit('save', [note.value.trim().replace(/[\x00-\x1f]+/g, ' ')])
     case 'style':
       return emit('save', [key.value, ...style.value.map(String)])
@@ -81,7 +84,7 @@ onMounted(() => {
     ref="dialog"
     :aria-label="title"
     class="paper-dialog"
-    :class="{ 'note-editor': kind === 'note' }"
+    :class="{ 'note-editor': isNoteKind }"
     @cancel.prevent="emit('close')"
     @keydown.stop
   >
@@ -164,14 +167,14 @@ onMounted(() => {
         </div>
         <small>仅此文档 · 同一样式的已有标题和新标题都会更新。直接格式优先。</small>
       </template>
-      <template v-if="kind === 'note'">
+      <template v-if="isNoteKind">
         <div class="row" v-if="current >= 0">
           <button
             type="button"
             :disabled="current === 0 || stale || note !== initial[2]"
             @click="emit('navigate', notes[current - 1].pos)"
           >
-            上一条脚注
+            上一条{{ noteLabel }}
           </button>
           <span>第 {{ current + 1 }} 条，共 {{ notes.length }} 条</span>
           <button
@@ -179,15 +182,15 @@ onMounted(() => {
             :disabled="current === notes.length - 1 || stale || note !== initial[2]"
             @click="emit('navigate', notes[current + 1].pos)"
           >
-            下一条脚注
+            下一条{{ noteLabel }}
           </button>
         </div>
         <textarea
           v-model="note"
-          aria-label="脚注内容"
+          :aria-label="noteLabel + '内容'"
           :readonly="readonly"
           maxlength="800"
-          placeholder="输入脚注内容"
+          :placeholder="'输入' + noteLabel + '内容'"
           rows="3"
           @keydown.ctrl.enter.prevent="save"
         />
@@ -234,14 +237,14 @@ onMounted(() => {
         <div class="row">
           <label
             >引用类型<select v-model="category">
-              <option v-for="name in ['标题', '图', '表', '公式', '脚注', '编号项', '参考文献']" :key="name">
+              <option v-for="name in ['标题', '图', '表', '公式', '脚注', '尾注', '编号项', '参考文献']" :key="name">
                 {{ name }}
               </option>
             </select></label
           >
           <label
             >引用内容<select v-model="mode">
-              <option v-if="category !== '脚注'" value="text">
+              <option v-if="category !== '脚注' && category !== '尾注'" value="text">
                 {{ category === '标题' ? '标题文字' : '完整文字' }}
               </option>
               <option value="number">编号</option>
@@ -254,7 +257,7 @@ onMounted(() => {
           >引用哪一个{{ category
           }}<select v-model="target" size="7" aria-label="引用目标">
             <option v-for="t in options" :key="t.pos" :value="t.pos">
-              {{ t.kind === '脚注' ? t.number + ' ' : '' }}{{ t.text }}
+              {{ t.kind === '脚注' || t.kind === '尾注' ? t.number + ' ' : '' }}{{ t.text }}
             </option>
           </select></label
         >
@@ -272,7 +275,7 @@ onMounted(() => {
           :disabled="stale"
           @click="emit('remove')"
         >
-          删除{{ kind === 'note' ? '脚注' : kind === 'toc' ? '目录' : '引用' }}
+          删除{{ kind === 'note' ? '脚注' : kind === 'endnote' ? '尾注' : kind === 'toc' ? '目录' : '引用' }}
         </button>
         <button v-if="!readonly" type="submit" class="primary" :disabled="!canSave">
           {{ initial.length ? '确定' : kind === 'style' ? '确定' : '插入' }}

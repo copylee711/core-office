@@ -40,6 +40,32 @@ export function headingCSS(d: string[]) {
 export function identity() {
   return 'P' + crypto.randomUUID().replaceAll('-', '')
 }
+export function romanLower(n: number): string {
+  const table: [number, string][] = [
+    [1000, 'm'],
+    [900, 'cm'],
+    [500, 'd'],
+    [400, 'cd'],
+    [100, 'c'],
+    [90, 'xc'],
+    [50, 'l'],
+    [40, 'xl'],
+    [10, 'x'],
+    [9, 'ix'],
+    [5, 'v'],
+    [4, 'iv'],
+    [1, 'i'],
+  ]
+  let rem = Math.max(1, Math.floor(n))
+  let out = ''
+  for (const [val, sym] of table) {
+    while (rem >= val) {
+      out += sym
+      rem -= val
+    }
+  }
+  return out
+}
 export type Target = { kind: string; id: string; pos: number; text: string; number: string; level: number }
 export type Field = { pos: number; data: string[] }
 export function indexPaper(doc: PMNode, page: Layout) {
@@ -67,11 +93,17 @@ export function indexPaper(doc: PMNode, page: Layout) {
     const data: string[] = JSON.parse(node.attrs.paper)
     fields.push({ pos, data })
     const [type, id, value] = data
-    if (type === 'caption' || type === 'note') {
-      const kind = type === 'note' ? '脚注' : value
+    if (type === 'caption' || type === 'note' || type === 'endnote') {
+      const kind = type === 'note' ? '脚注' : type === 'endnote' ? '尾注' : value
       const number =
-        kind === '脚注' ? next(kind) : kind === '公式' ? '(' + next(kind) + ')' : kind + ' ' + next(kind)
-      const text = type === 'note' ? value : number + ' ' + (parent?.textContent.trim() || '')
+        kind === '脚注'
+          ? next(kind)
+          : kind === '尾注'
+            ? romanLower(Number(next(kind)))
+            : kind === '公式'
+              ? '(' + next(kind) + ')'
+              : kind + ' ' + next(kind)
+      const text = type === 'note' || type === 'endnote' ? value : number + ' ' + (parent?.textContent.trim() || '')
       targets.push({ kind, id, pos, text, number, level: 0 })
     }
   })
@@ -89,7 +121,7 @@ export function paperDOM() {
   }
 }
 
-export type PageNote = { pos: number; text: string; num: string; page: number }
+export type PageNote = { pos: number; text: string; num: string; page: number; kind?: 'note' | 'endnote' }
 export function paintPaper(
   view: EditorView,
   page: Layout,
@@ -158,11 +190,17 @@ export function paintPaper(
       }
       continue
     }
-    if (kind === 'note') {
+    if (kind === 'note' || kind === 'endnote') {
       const num = target?.number || '?'
       el.textContent = num
       el.title = value
-      notes.push({ pos, num, text: value, page: location(pos) })
+      notes.push({
+        pos,
+        num,
+        text: value,
+        page: kind === 'endnote' ? pages : location(pos),
+        kind: kind === 'endnote' ? 'endnote' : 'note',
+      })
     } else if (kind === 'caption') {
       el.textContent = target?.number || ''
     } else {

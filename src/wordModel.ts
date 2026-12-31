@@ -11,6 +11,12 @@ export type Layout = Partial<Record<'h1'|'h2'|'h3'|'h4'|'h5'|'h6',string>> & {
   right: number
   header?: string
   footer?: string
+  diffFirst?: string
+  diffOddEven?: string
+  headerFirst?: string
+  footerFirst?: string
+  headerEven?: string
+  footerEven?: string
   pageNum?: string
   pageTotal?: string
   pageFormat?: string
@@ -50,6 +56,7 @@ const paraAttrs = [
   'style',
   'list',
   'listStyle',
+  'listStart',
   'break',
   'colBreak',
   'keepNext',
@@ -81,6 +88,7 @@ const paraValue: Record<string, RegExp> = {
   align: /^(left|right|center|justify)$/,
   list: /^(number|bullet)$/,
   listStyle: /^(disc|circle|square|decimal|alpha|roman|cjk)$/,
+  listStart: /^[1-9]\d{0,3}$/,
   break: /^1$/,
   colBreak: /^1$/,
   keepNext: /^[01]$/,
@@ -175,6 +183,7 @@ const paragraph: NodeSpec = {
       a.after && 'padding-bottom:' + a.after + 'px',
       a.shading && 'background-color:' + a.shading,
       tabPx > 0 && 'tab-size:' + Math.max(2, Math.round(tabPx / 8)),
+      a.list === 'number' && a.listStart && 'counter-set:item ' + Math.max(0, Number(a.listStart) - 1),
     ]
       .filter(Boolean)
       .join(';')
@@ -470,7 +479,7 @@ export function toModel(doc: PMNode, page: Layout): WordModel {
     left: page.left,
     right: page.right,
   }
-  for (const k of ['h1','h2','h3','h4','h5','h6','header', 'footer', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols', 'colGap', 'colRule', 'tabStop'] as const)
+  for (const k of ['h1','h2','h3','h4','h5','h6','header', 'footer', 'diffFirst', 'diffOddEven', 'headerFirst', 'footerFirst', 'headerEven', 'footerEven', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols', 'colGap', 'colRule', 'tabStop'] as const)
     if (page[k]) pg[k] = page[k]
   return { blocks, page: pg }
 }

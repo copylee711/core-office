@@ -60,6 +60,7 @@ names = [
     "scripts/image_cases.mjs",
     "scripts/equation_cases.mjs",
     "scripts/layout_cases.mjs",
+    "scripts/structure_cases.mjs",
     "tests/test_store.py",
     "tests/test_word.py",
     "tests/test_paper.py",

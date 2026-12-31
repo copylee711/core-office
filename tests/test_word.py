@@ -1035,3 +1035,119 @@ def test_layout_columns_breaks_spacing_and_tabs_roundtrip():
     ):
         with pytest.raises(ValueError):
             word.validate(bad)
+
+
+def test_endnotes_diff_headers_and_list_start_roundtrip():
+    fn = json.dumps(["note", "Pfn1", "第一条脚注说明"], ensure_ascii=False)
+    en1 = json.dumps(["endnote", "Pen1", "第一条尾注说明"], ensure_ascii=False)
+    en2 = json.dumps(["endnote", "Pen2", "第二条尾注说明"], ensure_ascii=False)
+    ref_en = json.dumps(["ref", "Pen1", "number", "1"], ensure_ascii=False)
+    model = {
+        "page": {
+            **word.PAGE,
+            "header": "奇数页页眉",
+            "footer": "奇数页页脚",
+            "diffFirst": "1",
+            "headerFirst": "首页专属页眉",
+            "footerFirst": "首页专属页脚",
+            "diffOddEven": "1",
+            "headerEven": "偶数页页眉",
+            "footerEven": "偶数页页脚",
+            "pageNum": "bottom-center",
+        },
+        "blocks": [
+            {
+                "runs": [
+                    {"t": "正文含脚注"},
+                    {"t": "\ufffc", "paper": fn},
+                    {"t": "与尾注"},
+                    {"t": "\ufffc", "paper": en1},
+                ]
+            },
+            {
+                "list": "number",
+                "listStyle": "decimal",
+                "listStart": "5",
+                "runs": [{"t": "从 5 开始的列表项"}],
+            },
+            {
+                "list": "number",
+                "listStyle": "decimal",
+                "runs": [{"t": "顺延为 6 的列表项"}],
+            },
+            {
+                "list": "number",
+                "listStyle": "decimal",
+                "listStart": "1",
+                "runs": [{"t": "重启于 1 的列表项"}],
+            },
+            {
+                "runs": [
+                    {"t": "第二条尾注"},
+                    {"t": "\ufffc", "paper": en2},
+                    {"t": "及引用"},
+                    {"t": "\ufffc", "paper": ref_en},
+                ]
+            },
+        ],
+    }
+    word.validate(model)
+    raw = write_docx(model)
+    with ZipFile(BytesIO(raw)) as zf:
+        names = set(zf.namelist())
+        assert "word/footnotes.xml" in names
+        assert "word/endnotes.xml" in names
+        doc_xml = zf.read("word/document.xml").decode()
+        end_xml = zf.read("word/endnotes.xml").decode()
+        num_xml = zf.read("word/numbering.xml").decode()
+        set_xml = zf.read("word/settings.xml").decode()
+    assert "w:endnoteReference" in doc_xml
+    assert "第一条尾注说明" in end_xml and "第二条尾注说明" in end_xml
+    assert "w:titlePg" in doc_xml
+    assert "w:evenAndOddHeaders" in set_xml
+    assert 'w:startOverride w:val="5"' in num_xml
+
+    restored, warnings = read_docx(raw)
+    assert all("尾注" not in w and "缺失" not in w for w in warnings)
+    assert restored["page"]["diffFirst"] == "1"
+    assert restored["page"]["headerFirst"] == "首页专属页眉"
+    assert restored["page"]["footerFirst"] == "首页专属页脚"
+    assert restored["page"]["diffOddEven"] == "1"
+    assert restored["page"]["headerEven"] == "偶数页页眉"
+    assert restored["page"]["footerEven"] == "偶数页页脚"
+    assert restored["blocks"][1]["listStart"] == "5"
+    assert "listStart" not in restored["blocks"][2]
+    assert restored["blocks"][3]["listStart"] == "1"
+    papers = [
+        json.loads(r["paper"])
+        for b in restored["blocks"]
+        for r in b["runs"]
+        if "paper" in r
+    ]
+    assert ["note", "Pfn1", "第一条脚注说明"] in papers
+    assert ["endnote", "Pen1", "第一条尾注说明"] in papers
+    assert ["endnote", "Pen2", "第二条尾注说明"] in papers
+    assert ["ref", "Pen1", "number", "1"] in papers
+
+    # Validation rejects listStart without numbered list, and duplicate endnote keys.
+    with pytest.raises(ValueError):
+        word.validate(
+            {
+                "page": word.PAGE.copy(),
+                "blocks": [{"list": "bullet", "listStart": "3", "runs": [{"t": "x"}]}],
+            }
+        )
+    with pytest.raises(ValueError):
+        word.validate(
+            {
+                "page": word.PAGE.copy(),
+                "blocks": [
+                    {
+                        "runs": [
+                            {"t": "\ufffc", "paper": en1},
+                            {"t": "\ufffc", "paper": en1},
+                        ]
+                    }
+                ],
+            }
+        )

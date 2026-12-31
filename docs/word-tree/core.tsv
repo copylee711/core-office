@@ -22,7 +22,7 @@ H02	开始	字体	字体组、字号、增减字号、字体对话框与预览	�
 H03	开始	字形	粗体、斜体、下划线、删除线、上下标、清除格式	回归	P2	Home:11-14	Bold Italic UnderlineGallery Strikethrough Subscript Superscript ClearFormatting	检查局部格式与段落样式继承
 H04	开始	大小写	句首、全小写、全大写、词首大写、切换	回归	P2	Home:15	ChangeCaseGallery	中英混排和窄屏子菜单
 H05	开始	调色	字色、突出显示、自动、无色	回归	P2	Home:16-19	FontColorPicker TextHighlightColorPicker	核主按钮与下拉分别记忆
-H06	开始	列表	符号、编号、多级列表、升降级、缩进	部分	P1	Home:20-26		网页有清单，复核连续编号、重启与嵌套
+H06	开始	列表	符号、编号、多级列表、升降级、缩进	回归	P1	Home:20-26		已补编号起始值、重新开始于 1 与继续编号，已通 --structure-cases 1440/390 回归与 w:startOverride 往返；清单交互另核
 H07	开始	段落	四种对齐、边框、底纹、段落排序、编辑标记	回归	P2	Home:27-31	AlignLeft AlignCenter AlignRight AlignJustify ParagraphMarks SortDialogClassic	混合选区、边框范围与导出
 H08	开始	段落	行距、左缩进、首行、段前后、预览	回归	P1	Home:32-33	LineSpacingGallery ParagraphDialog	已补右侧缩进、悬挂缩进、最小值/固定值/多倍行距、同样式段间不加距与 DOCX 往返（--layout-cases 1440/390），字符单位待补
 H09	开始	段落	换行和分页	回归	P1			孤行控制、与下段同页、段中不分页、段前分页分别跨页测
@@ -38,8 +38,8 @@ H18	开始	字形	下划线线型与颜色	待核	P2		UnderlineGallery Underline
 H19	开始	字形	字符边框、底纹和文字轮廓	待核	P2		CharacterBorder CharacterShading TextOutlineWeightGallery	与高亮和段落框分开
 H20	开始	字形	阴影、映像、发光与渐变	待核	P2		TextEffectShadowGallery TextReflectionGallery TextEffectGlowGallery TextFillGradientGallery	核预览和清除效果
 H21	开始	字形	连字、数字样式与样式集	待核	P2		LigatureGalleryWord NumberStyleGalleryWord StylisticSetsMenuWord	不支持字体应有反馈
-H22	开始	列表	自定义符号、编号格式、起始值	待核	P1		BulletDefineNew DefineNewNumberFormat ListSetNumberingValue	分离编号与正文
-H23	开始	列表	重新开始、继续、跳过编号	待核	P1		NumberingRestart NumberingContinue NumberingSkip	插入段落和跨页后核编号
+H22	开始	列表	自定义符号、编号格式、起始值	部分	P1		BulletDefineNew DefineNewNumberFormat ListSetNumberingValue	已实现编号起始值（1–9999）与原生 w:startOverride 双向往返（1440/390 已回归），自定义符号/编号格式待补
+H23	开始	列表	重新开始、继续、跳过编号	回归	P1		NumberingRestart NumberingContinue NumberingSkip	已实现重新开始于 1 与继续编号（CSS counter-set + 独立 numId 往返），已通 1440/390 回归
 H24	开始	列表	定义多级列表及样式	待核	P1		ListDefineNew ListDefineNewStyle MultilevelListGallery	与标题绑定后检查导航
 H25	开始	段落	文本方向、分散对齐	待核	P2		TextDirectionLeftToRight TextDirectionRightToLeft ParagraphDistributed	数字及中英文混排
 H26	开始	样式	新建、重定义、重命名、管理样式	待核	P1		QuickStylesSaveSelectionAsNew StylesRedefineStyle StylesRenameStyle StylesManageStyles	验证继承和已有段落
@@ -53,7 +53,7 @@ N03	插入	图片	设备上传	部分	P2	Insert:3	PictureInsertFromFile	网页�
 N04	插入	绘图	画板、钢笔、荧光笔、橡皮、粗细、撤销、清空与插入	回归	P2	Insert:4		触控、取消、导出后对象类型
 N05	插入	链接	插入、贴近链接预览、复制、打开、编辑和独立移除	回归	P1	Insert:5-6	HyperlinkInsert HyperlinkCopy	已验同段两个不同链接、编辑与移除互不影响，剪贴板写入使用测试替身
 N06	插入	对象	书签、联机视频	待核	P3	Insert:8-9		视频在样本禁用，勿据此承诺可播放
-N07	插入	页眉页脚	编辑文字、双击页边	部分	P1	Insert:11 View:9		跨页同步，分节、首页和奇偶页另核
+N07	插入	页眉页脚	编辑文字、双击页边	回归	P1	Insert:11 View:9		已补首页不同、奇偶页不同及独立页眉/页脚文本（w:titlePg + w:evenAndOddHeaders），跨页同步与 1440/390 回归通过；分节另核
 N08	插入	页码	页首和页底六位置、总页数、管理与删除	回归	P1	Insert:12	HeaderFooterPageNumberInsert PageNumberFormat	已验宽窄屏菜单、保存与删除。分节见 N12
 N09	插入	字符	特殊符号、快捷表情	回归	P2	Insert:14-15	SymbolInsertGallery	非BMP字符、字体回退与重载
 N10	插入	页码	页首、页脚、页边和当前位置	部分	P1		PageNumbersInHeaderInsertGallery PageNambersInFooterInsertGallery PageNambersInMarginsInsertGallery PageNumberFieldInsertGallery	六位置已通过模型与 DOCX 往返，页边和当前位置待核
@@ -82,7 +82,7 @@ L09	布局	排版	自动与手动断字	待核	P2		HyphenationMenu HyphenationAu
 L10	布局	排版	页面文字方向	待核	P2		TextDirectionGalleryWord TextDirectionOptionsDialog	竖排后页眉和表格
 C01	引用	目录	根据标题插入可更新目录	部分	P0	Insert:7 References:1	TableOfContentsGallery TableOfContentsUpdate TableOfContentsRemove	按大纲级别实时生成，目录不进入标题列表。单个目录暂不支持跨多页流排。
 C02	引用	注释	脚注、编辑与前后跳转	部分	P0	References:2 View:10	FootnoteInsert FootnoteEndnoteDialog	两页倒序插入、重新编号、编辑、删除、撤销和原生 DOCX 往返。长注跨页和分节编号待补。
-C03	引用	注释	尾注、跳转与编号	部分	P1	References:3 View:11	EndnoteInsertWord	脚注与尾注分开编号，文末或节末另核
+C03	引用	注释	尾注、跳转与编号	回归	P1	References:3 View:11	EndnoteInsertWord	已升级为原生独立尾注对象（word/endnotes.xml + w:endnoteReference），小写罗马独立编号、文末汇总区、前后跳转/编辑/删除与交叉引用均通过 1440/390 回归与往返
 C04	引用	引文	来源、作者、标题、年份、出版物或网址、插入与更新、生成书目	部分	P1	References:4	CitationInsert BibliographyManageSources BibliographyStyle	网页抽查看到Mendeley、RefWorks和更多加载项，保留本地原生路径，核文内与文末制式一致
 C05	引用	编号	题注、交叉引用、图表目录	部分	P1		CaptionInsert CrossReferenceInsert TableOfFiguresUpdate	图、表、公式题注和交叉引用已接入。图表目录与公式右侧对齐待补。
 C06	引用	索引	索引项、索引与引证目录	待核	P3		IndexMarkEntry IndexInsert TableOfAuthoritiesInsert	桌面扩展，先评估域兼容
@@ -188,7 +188,7 @@ X01	待辨认	无标签	开始及视图未命名控件	待核	P2	Home:6 View:4-5
 B01	页眉页脚	样式	页眉页脚库、删除与保存	待核	P2		HeaderInsertGallery FooterInsertGallery HeaderFooterRemoveHeaderWord HeaderFooterRemoveFooterWord	不能连带删除正文
 B02	页眉页脚	导航	页眉页脚切换、前后节与关闭	待核	P2		GoToHeader GoToFooter HeaderFooterPreviousSection HeaderFooterNextSection HeaderFooterClose	退出后恢复正文位置
 B03	页眉页脚	节	链接上一节	待核	P1		HeaderFooterLinkToPrevious	取消链接后两节独立
-B04	页眉页脚	节	首页不同、奇偶页不同	待核	P1		HeaderFooterDifferentFirstPageWord HeaderFooterDifferentOddEvenPageWord	奇偶相位和空首页
+B04	页眉页脚	节	首页不同、奇偶页不同	回归	P1		HeaderFooterDifferentFirstPageWord HeaderFooterDifferentOddEvenPageWord	首页不同自动隐藏首页页码并独立显示首页页眉/页脚，奇偶页不同按页码相位切换奇数/偶数页眉脚，已通三页 1440/390 回归与 DOCX 往返
 B05	页眉页脚	位置	上下边距、对齐制表位	待核	P2		HeaderFooterPositionHeaderFromTop HeaderFooterPositionFooterFromBottom InsertAlignmentTab	纸张变化时不溢出
 B06	页眉页脚	显示	正文显示与文档属性	待核	P2		HeaderFooterShowDocumentText PropertyInsert	隐藏正文不改变文档
 D01	设计	主题	浏览、保存、应用与还原	待核	P2		ThemesGallery ThemeBrowseForThemes ThemeSaveCurrent ThemeResetFromTemplate	核主题色引用与直接格式
