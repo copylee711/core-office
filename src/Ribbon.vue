@@ -853,6 +853,7 @@ function stepDecimal(delta: number) {
       <button class="cmd" :disabled="!active" @click="word.run('footnote')"><FilePenLine />插入脚注</button>
       <button class="cmd" :disabled="!active" @click="word.run('crossRef')"><Link2/>交叉引用</button>
       <button class="cmd" :disabled="!active" @click="word.run('caption')"><FilePenLine/>插入题注</button>
+      <button class="cmd" :disabled="!active" @click="word.run('tof')"><BookMarked/>图表目录</button>
       <button class="cmd" title="更新目录和交叉引用 (F9)" @click="word.run('updateFields')"><BookMarked/>更新域</button>
       <button class="cmd" :disabled="!active" @click="word.run('modifyStyle')">修改样式</button>
       <button class="cmd" :disabled="!active" @click="word.run('endnote')"><FileText />插入尾注</button>
@@ -881,6 +882,10 @@ function stepDecimal(delta: number) {
       >
         <component :is="icon" />{{ k }}
       </button>
+      <template v-if="fmt === 'docx' && actor.role !== 'view'">
+        <button class="cmd" title="上一条批注" @click="word.run('commentPrev')">上一条批注</button>
+        <button class="cmd" title="下一条批注" @click="word.run('commentNext')">下一条批注</button>
+      </template>
       <button
         class="cmd"
         :disabled="actor.role === 'view' || !!pending"
@@ -1395,6 +1400,7 @@ function stepDecimal(delta: number) {
         <button class="cmd" title="图片" :disabled="!active" @click="word.run('picture')"><Image />图片</button>
         <button class="cmd" title="绘图" :disabled="!active" @click="word.run('draw')"><PenTool />绘图</button>
         <button class="cmd" title="超链接" :disabled="!active" @click="word.run('link')"><Link2 />超链接</button>
+        <button class="cmd" title="书签" @click="word.run('bookmark')"><BookMarked />书签</button>
         <button class="cmd" title="目录" :disabled="!active" @click="word.run('toc')"><BookMarked />目录</button>
         <button class="cmd" title="页眉和页脚" @click="panel = '页面属性'"><FileText />页眉和页脚</button>
         <button class="cmd" title="页码" :disabled="!active" @click="toggleMenu('pageNum', $event)">

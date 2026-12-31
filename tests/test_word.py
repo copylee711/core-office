@@ -1151,3 +1151,165 @@ def test_endnotes_diff_headers_and_list_start_roundtrip():
                 ],
             }
         )
+
+
+def test_tof_bookmarks_and_native_comments_roundtrip():
+    tof_fig = json.dumps(["tof", "图", "dots", "1", "1"], ensure_ascii=False)
+    tof_tbl = json.dumps(["tof", "表", "line", "0", "1"], ensure_ascii=False)
+    cap_fig = json.dumps(["caption", "Pcap1", "图"], ensure_ascii=False)
+    cap_tbl = json.dumps(["caption", "Pcap2", "表"], ensure_ascii=False)
+    bm1 = json.dumps(["bookmark", "Pbm1", "研究方法"], ensure_ascii=False)
+    bm2 = json.dumps(["bookmark", "Pbm2", "sec_results"], ensure_ascii=False)
+    ref_bm = json.dumps(["ref", "Pbm1", "text", "1"], ensure_ascii=False)
+    ref_bm_page = json.dumps(["ref", "Pbm2", "page", "1"], ensure_ascii=False)
+
+    model = {
+        "page": word.PAGE.copy(),
+        "blocks": [
+            {"runs": [{"t": "\ufffc", "paper": tof_fig}]},
+            {"runs": [{"t": "\ufffc", "paper": tof_tbl}]},
+            {
+                "runs": [
+                    {"t": "引言正文：这里有"},
+                    {"t": "加粗关键句", "bold": "1"},
+                    {"t": "与"},
+                    {"t": "\ufffc", "paper": bm1},
+                    {"t": "书签锚点。"},
+                ]
+            },
+            {
+                "align": "center",
+                "runs": [{"t": "\ufffc", "paper": cap_fig}, {"t": " 校园网络拓扑"}],
+            },
+            {
+                "align": "center",
+                "runs": [{"t": "\ufffc", "paper": cap_tbl}, {"t": " 指标汇总"}],
+            },
+            {
+                "runs": [
+                    {"t": "结论见"},
+                    {"t": "\ufffc", "paper": bm2},
+                    {"t": "以及交叉引用"},
+                    {"t": "\ufffc", "paper": ref_bm},
+                    {"t": "第"},
+                    {"t": "\ufffc", "paper": ref_bm_page},
+                    {"t": "页。"},
+                ]
+            },
+        ],
+    }
+    word.validate(model)
+    body_text = word.text_of(model)
+    target_quote = "加粗关键句"
+    q_start = body_text.index(target_quote)
+    q_end = q_start + len(target_quote)
+    comments = [
+        {
+            "seq": 10,
+            "actor": "owner",
+            "name": "张三",
+            "stamp": 1735600000.0,
+            "target": "body",
+            "text": "请补充关键句的数据来源",
+            "anchor": {"start": q_start, "end": q_end, "quote": target_quote},
+            "resolved": False,
+            "replies": [{"name": "李四", "text": "已在附录补充"}],
+        },
+        {
+            "seq": 11,
+            "actor": "edit",
+            "name": "李四",
+            "stamp": 1735600100.0,
+            "target": "body",
+            "text": "已完成格式核对",
+            "anchor": {"start": body_text.index("结论见"), "end": body_text.index("结论见") + 3, "quote": "结论见"},
+            "resolved": True,
+            "replies": [],
+        },
+        {
+            "seq": 12,
+            "actor": "owner",
+            "name": "张三",
+            "stamp": 1735600200.0,
+            "target": "body",
+            "text": "全局审阅意见（无锚点）",
+            "resolved": False,
+            "replies": [],
+        },
+    ]
+
+    raw = write_docx(model, comments=comments)
+    with ZipFile(BytesIO(raw)) as zf:
+        names = set(zf.namelist())
+        assert "word/comments.xml" in names
+        assert "word/commentsExtended.xml" in names
+        doc_xml = zf.read("word/document.xml").decode()
+        cmt_xml = zf.read("word/comments.xml").decode()
+        ext_xml = zf.read("word/commentsExtended.xml").decode()
+    assert r'TOC \c "图"' in doc_xml
+    assert r'TOC \c "表"' in doc_xml
+    assert 'w:name="研究方法"' in doc_xml
+    assert 'w:name="sec_results"' in doc_xml
+    assert "w:commentRangeStart" in doc_xml and "w:commentRangeEnd" in doc_xml
+    assert "请补充关键句的数据来源" in cmt_xml
+    assert "[回复 · 李四] 已在附录补充" in cmt_xml
+    assert 'done="1"' in ext_xml
+
+    imported_comments = []
+    restored, warnings = read_docx(raw, comments_out=imported_comments)
+    assert any("外部批注" in w for w in warnings)
+    assert all("不会导入" not in w for w in warnings)
+    papers = [
+        json.loads(r["paper"])
+        for b in restored["blocks"]
+        for r in b["runs"]
+        if "paper" in r
+    ]
+    assert ["tof", "图", "dots", "1", "1"] in papers
+    assert ["tof", "表", "line", "0", "1"] in papers
+    bm_entries = {p[2]: p[1] for p in papers if p[0] == "bookmark"}
+    assert set(bm_entries) == {"研究方法", "sec_results"}
+    assert ["ref", bm_entries["研究方法"], "text", "1"] in papers
+    assert ["ref", bm_entries["sec_results"], "page", "1"] in papers
+    # Bold run formatting preserved even with commentRangeStart/End injected around it.
+    assert any(r.get("t") == "加粗关键句" and r.get("bold") == "1" for r in restored["blocks"][2]["runs"])
+
+    assert len(imported_comments) == 3
+    by_text = {c["text"]: c for c in imported_comments}
+    c0 = by_text["请补充关键句的数据来源"]
+    assert c0["author"] == "张三"
+    assert c0["resolved"] is False
+    assert c0["replies"] == [{"name": "李四", "text": "已在附录补充"}]
+    assert c0["anchor"]["quote"] == "加粗关键句"
+    restored_text = word.text_of(restored)
+    assert restored_text[c0["anchor"]["start"] : c0["anchor"]["end"]] == "加粗关键句"
+    c1 = by_text["已完成格式核对"]
+    assert c1["resolved"] is True
+    assert c1["anchor"]["quote"] == "结论见"
+    c2 = by_text["全局审阅意见（无锚点）"]
+    assert "anchor" not in c2
+
+    # Validation rejects duplicate bookmark names (case-insensitive), bad prefix, bad tof label.
+    for bad_paper in (
+        json.dumps(["tof", "章节", "dots", "1", "1"], ensure_ascii=False),
+        json.dumps(["bookmark", "PbmX", "ChReserved"], ensure_ascii=False),
+        json.dumps(["bookmark", "PbmX", "123invalid"], ensure_ascii=False),
+    ):
+        with pytest.raises(ValueError):
+            word.validate(
+                {"page": word.PAGE.copy(), "blocks": [{"runs": [{"t": "\ufffc", "paper": bad_paper}]}]}
+            )
+    with pytest.raises(ValueError):
+        word.validate(
+            {
+                "page": word.PAGE.copy(),
+                "blocks": [
+                    {
+                        "runs": [
+                            {"t": "\ufffc", "paper": json.dumps(["bookmark", "PbmA", "Alpha"])},
+                            {"t": "\ufffc", "paper": json.dumps(["bookmark", "PbmB", "alpha"])},
+                        ]
+                    }
+                ],
+            }
+        )

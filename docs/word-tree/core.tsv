@@ -60,7 +60,7 @@ N10	插入	页码	页首、页脚、页边和当前位置	部分	P1		PageNumbers
 N11	插入	页码	总页数与当前页数字段	回归	P1		FieldInsert	原生 PAGE 和 NUMPAGES，验过桌面 Word 重存后导入
 N12	插入	页码	编号格式、续节与开始值	部分	P1		PageNumberFormat	六种编号格式和起始值，当前只有单节，续前节从 1 开始
 N13	插入	页面	封面库、保存选择与删除封面	待核	P2		CoverPageInsertGallery CoverPageRemove SaveSelectionToCoverPageGallery	不误删正文首段
-N14	插入	链接	书签创建、跳转与删除	待核	P2		BookmarkInsert	重名、锚点移动和引用失效
+N14	插入	链接	书签创建、跳转与删除	回归	P2		BookmarkInsert	已实现书签创建（含重名/命名/保留前缀校验）、按位置或名称排序、定位跳转、交叉引用与删除（不删正文且触发引用失效提示），原生 w:bookmarkStart/End 往返与 1440/390 回归通过（--ref-comment-cases）
 N15	插入	文本	横排与竖排文本框	待核	P2		TextBoxInsertGallery TextBoxInsert TextBoxInsertVerticalWord	核边界和旋转后编辑
 N16	插入	文本	首字下沉	待核	P2		DropCapInsertGallery DropCapOptionsDialog	下沉行数和距正文距离
 N17	插入	文本	艺术字与文字效果	待核	P2		WordArtInsertGallery WordArtInsertGalleryClassic	旧格式重新编辑
@@ -84,7 +84,7 @@ C01	引用	目录	根据标题插入可更新目录	部分	P0	Insert:7 Reference
 C02	引用	注释	脚注、编辑与前后跳转	部分	P0	References:2 View:10	FootnoteInsert FootnoteEndnoteDialog	两页倒序插入、重新编号、编辑、删除、撤销和原生 DOCX 往返。长注跨页和分节编号待补。
 C03	引用	注释	尾注、跳转与编号	回归	P1	References:3 View:11	EndnoteInsertWord	已升级为原生独立尾注对象（word/endnotes.xml + w:endnoteReference），小写罗马独立编号、文末汇总区、前后跳转/编辑/删除与交叉引用均通过 1440/390 回归与往返
 C04	引用	引文	来源、作者、标题、年份、出版物或网址、插入与更新、生成书目	部分	P1	References:4	CitationInsert BibliographyManageSources BibliographyStyle	网页抽查看到Mendeley、RefWorks和更多加载项，保留本地原生路径，核文内与文末制式一致
-C05	引用	编号	题注、交叉引用、图表目录	部分	P1		CaptionInsert CrossReferenceInsert TableOfFiguresUpdate	图、表、公式题注和交叉引用已接入。图表目录与公式右侧对齐待补。
+C05	引用	编号	题注、交叉引用、图表目录	部分	P1		CaptionInsert CrossReferenceInsert TableOfFiguresUpdate	图、表、公式题注、交叉引用与图表目录（C17）均已接入并通过 1440/390 回归与 OOXML 往返；公式右侧对齐待补。
 C06	引用	索引	索引项、索引与引证目录	待核	P3		IndexMarkEntry IndexInsert TableOfAuthoritiesInsert	桌面扩展，先评估域兼容
 C07	引用	域	插入、编辑、代码与底纹	待核	P1		FieldInsert EditField FieldCodesToggle FieldShading	代码与结果分开存储
 C08	引用	域	更新、锁定、解锁与解除链接	待核	P1		FieldsUpdate FieldsLock FieldsUnlock FieldsUnlink	解除前保留当前结果
@@ -96,13 +96,13 @@ C13	引用	注释	脚注尾注转换与编号选项	待核	P1		FootnotesConvertA
 C14	引用	文献	新来源与占位符	待核	P2		BibliographyAddNewSource BibliographyAddNewPlaceholder	补全来源后引用一致
 C15	引用	文献	样式切换与书目生成	待核	P1		BibliographyStyle BibliographyGallery BibliographyInsert	数字与作者年份制切换
 C16	引用	题注	题注编号与章节号	部分	P1		CaptionInsert InsertCaptionNumbering	图、表、公式独立顺序编号并写入 SEQ。按章节重启和任意标签待补。
-C17	引用	题注	图表目录插入和更新	待核	P1		TableOfFiguresInsert TableOfFiguresUpdate	按标签过滤和跳转
+C17	引用	题注	图表目录插入和更新	回归	P1		TableOfFiguresInsert TableOfFiguresUpdate	已支持按图/表/公式标签过滤、显示页码与前导符、点击跳转、自动更新与设置修改，原生 TOC \c 域往返与 1440/390 回归通过（--ref-comment-cases）
 C18	引用	引用	交叉引用与目标更新	部分	P1		CrossReferenceInsert FieldsUpdate	已测稳定目标、文字与页码、右键编辑、跳转、失效提示和撤销。复杂多级编号和第三方书签待补。
 C19	引用	索引	标记与建立索引	待核	P2		IndexMarkEntry IndexInsert IndexUpdate	中文排序和页码范围
 C20	引用	引证	引证类别、标记与更新	待核	P2		CitationMark TableOfAuthoritiesEditCategory TableOfAuthoritiesUpdate	法律引证与普通书目分开
 R01	审阅	检查	编辑器、重复词、空格、标点、字数、辅助功能	部分	P2	Home:43 Review:1-7	WordCount WritingAssistanceCheckDocument	内置规则与完整拼写语法服务分开，核定位与选区计数
 R02	审阅	语言	翻译、校对语言	待核	P3	Review:9-10	TranslateMenu SetLanguage	区分选区、全文与语言可用性
-R03	审阅	批注	新建、回复、解决、重开、筛选	部分	P1	Insert:10 Review:8,11-17	ReviewNewComment	核已读、删除、前后导航、锚点和原生批注保留
+R03	审阅	批注	新建、回复、解决、重开、筛选	回归	P1	Insert:10 Review:8,11-17	ReviewNewComment	已补批注单条/作用域删除、前后导航与锚点高亮、以及原生 word/comments.xml 与 commentsExtended.xml 双向导出导入往返（含回复与已解决状态），已通 1440/390 回归与权限单测
 R04	审阅	跟踪	关闭、针对所有人、只是我的	回归	P0	Review:19	ReviewTrackChangesMenu	核作用范围是否跨会话生效，客户端选项不得提升权限
 R05	审阅	标记	简单、所有标记、正文插删与气泡	部分	P0	Review:18	ReviewDisplayForReview	空格修订已验原位显示、刷新、拒绝与采纳，重叠气泡和跨段另测
 R06	审阅	审阅	接受、拒绝、下一条、全部、筛选、撤回	回归	P0	Review:20-25	ReviewAcceptChangeMenu ReviewRejectChangeMenu	筛选范围、过期建议、本人、多人冲突及批处理中撤权
@@ -112,8 +112,8 @@ R09	审阅	对比	比较文档与合并修订	待核	P3		ReviewCompareTwoVersion
 R10	审阅	同步	远程光标、选区、草稿冲突、撤销重做	回归	P0			断线重试、幂等、保留同事改动、光标不入历史
 R11	审阅	校对	同义词与拼写语法	待核	P2		Thesaurus SpellingAndGrammar QuickCheckSpelling	语言切换和忽略
 R12	审阅	中文	简繁转换与选项	待核	P2		TranslateToSimplifiedChinese TranslateToTraditionalChinese ChineseTranslationDialog	选区外保持原样
-R13	审阅	批注	删除本条、显示项、已解决与全部	待核	P2		ReviewDeleteComment ReviewDeleteAllCommentsShown DeleteAllResolvedComments ReviewDeleteAllCommentsInDocument	过滤后明确范围
-R14	审阅	批注	上一条、下一条与上下文窗格	待核	P2		ReviewPreviousCommentWord ReviewNextCommentWord ShowCommentsContextualView ShowCommentsPane	回到原文锚点
+R13	审阅	批注	删除本条、显示项、已解决与全部	回归	P2		ReviewDeleteComment ReviewDeleteAllCommentsShown DeleteAllResolvedComments ReviewDeleteAllCommentsInDocument	已实现单条删除、删除已解决批注与删除当前显示项（二次确认标明筛选范围并记入审阅历史，受角色与加入时间边界约束），已通 1440/390 回归与单测
+R14	审阅	批注	上一条、下一条与上下文窗格	回归	P2		ReviewPreviousCommentWord ReviewNextCommentWord ShowCommentsContextualView ShowCommentsPane	审阅功能区与讨论窗格均支持上一条/下一条批注导航，自动定位正文锚点并高亮当前批注，点击正文锚点联动聚焦对应卡片，已通 1440/390 回归
 R15	审阅	跟踪	全员、个人和锁定	待核	P1		RevisionsTrackEveryone RevisionsTrackMine RevisionsLockTracking	两个用户独立开关
 R16	审阅	标记	显示插删、格式和指定审阅人	待核	P1		ReviewShowInsertionsAndDeletions ReviewShowFormatting ReviewShowReviewersMenu	不改变待决内容
 R17	审阅	标记	气泡、嵌入显示与仅格式	待核	P1		ReviewShowRevisionsInBalloons ReviewShowRevisionsInline ReviewShowOnlyCommentsAndFormattingInBaloons	同页重叠与点击定位

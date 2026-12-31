@@ -80,6 +80,10 @@ try {
     const { checkStructureCases } = await import('./structure_cases.mjs')
     await checkStructureCases(open, shot, python)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--ref-comment-cases')) {
+    const { checkRefCommentCases } = await import('./ref_comment_cases.mjs')
+    await checkRefCommentCases(open, shot, python)
+    assert.deepEqual(errors, [])
   } else await runFullSuite()
   async function runFullSuite() {
   const a = await open('docx')

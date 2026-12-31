@@ -74,3 +74,9 @@ N07 B04	Core	首页不同与奇偶页页眉页脚宽屏	structure-headers-1440.p
 N07 B04	Core	首页不同与奇偶页页眉页脚窄屏	structure-headers-390.png
 H06 H22 H23	Core	列表编号起始值与重启宽屏	structure-numbering-1440.png
 H06 H22 H23	Core	列表编号起始值与重启窄屏	structure-numbering-390.png
+C05 C17	Core	图表目录按标签过滤与跳转宽屏	ref-tof-1440.png
+C05 C17	Core	图表目录按标签过滤与跳转窄屏	ref-tof-390.png
+N14	Core	书签创建排序定位与删除宽屏	ref-bookmark-1440.png
+N14	Core	书签创建排序定位与删除窄屏	ref-bookmark-390.png
+R03 R13 R14	Core	批注前后导航锚点高亮与作用域删除宽屏	ref-comments-1440.png
+R03 R13 R14	Core	批注前后导航锚点高亮与作用域删除窄屏	ref-comments-390.png

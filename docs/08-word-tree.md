@@ -74,6 +74,8 @@ L01–L04/L06/H08/H10 运行 `npm run accept -- --layout-cases` 在 1440×900 �
 
 C03/N07/B04/H06/H22/H23 运行 `npm run accept -- --structure-cases` 在 1440×900 与 390×844 完成双端回归：原生独立尾注对象（`word/endnotes.xml` + `w:endnoteReference`，小写罗马数字与脚注阿拉伯数字完全分离、文末独立尾注区、前后导航与编辑、交叉引用支持）、首页不同与奇偶页不同页眉页脚（三页文档首页专属页眉且隐藏首页页码、偶数页/奇数页相位切换、`w:titlePg` + `w:evenAndOddHeaders` 往返）、编号列表自定义起始值（1–9999）与重新开始于 1 / 继续编号（宽窄屏均可通过编号库或窄屏更多工具触发，`w:startOverride` 往返），并导出 `output/playwright/structure-edited.docx` 验证再导入一致。`tests/test_word.py::test_endnotes_diff_headers_and_list_start_roundtrip` 已覆盖边界与往返。
 
+C05/C17/N14/R03/R13/R14 运行 `npm run accept -- --ref-comment-cases` 在 1440×900 与 390×844 完成双端回归：图表目录按图/表/公式标签过滤、显示页码与前导符、点击跳转与自动更新（`TOC \c` 往返），书签创建（含重名/格式/内部前缀校验）、按位置与名称排序、定位跳转、交叉引用与删除后不损正文并触发引用失效提示（`w:bookmarkStart`/`w:bookmarkEnd` 往返），批注在审阅功能区与讨论窗格的上一条/下一条导航与正文锚点高亮联动、单条删除与带二次确认的已解决/当前显示项作用域删除（写入审阅历史并受角色与加入时间边界约束），以及原生 `word/comments.xml` + `word/commentsExtended.xml`（含回复与 `done="1"` 已解决状态）的导出与再导入往返（`output/playwright/ref-comments-edited.docx`）。`tests/test_word.py::test_tof_bookmarks_and_native_comments_roundtrip` 与 `tests/test_store.py::test_comment_delete_permissions_and_docx_import_comments` 已覆盖边界、权限与往返。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题
@@ -94,7 +96,7 @@ C03/N07/B04/H06/H22/H23 运行 `npm run accept -- --structure-cases` 在 1440×9
 
 ### 第三批，布局、段落与高级文档链路
 
-- **第三批第一段（`L01`–`L04`、`L06`、`H08`、`H10`）与第二段（`C03` 独立尾注、`N07`/`B04` 首页/奇偶页不同页眉页脚、`H06`/`H22`/`H23` 列表编号起始与重启）均已完成本地实现与 1440/390 双端专项验收**（`--layout-cases`、`--structure-cases`）。下一批建议推进 `C17` 图表目录插入/更新、`N14` 书签创建与跳转、`L08` 分节符与跨节布局，以及 `R03`/`R13`/`R14` 批注前后导航与原生 `word/comments.xml` 读写。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
+- **第三批第一段（`L01`–`L04`、`L06`、`H08`、`H10`）、第二段（`C03` 独立尾注、`N07`/`B04` 首页/奇偶页不同页眉页脚、`H06`/`H22`/`H23` 列表编号起始与重启）与第三段（`C17` 图表目录、`N14` 书签创建/定位/删除、`R03`/`R13`/`R14` 批注导航/作用域删除与原生 `word/comments.xml` 往返）均已完成本地实现与 1440/390 双端专项验收**（`--layout-cases`、`--structure-cases`、`--ref-comment-cases`）。下一批建议推进 `L08` 分节符与跨节布局（联动 `B03` 链接上一节与 `N12` 跨节页码）、`T15`/`T16` 表格自动调整与跨页重复表头，以及 `H28` 高级查找与替换。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
 
 ## 更新数据
 

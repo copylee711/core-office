@@ -78,6 +78,7 @@ class Command(BaseModel):
         "reply",
         "resolve",
         "reopen",
+        "delete_comment",
         "suggest",
         "accept",
         "reject",
@@ -478,6 +479,20 @@ class Store:
                     )
                     return row[0]
 
+    def has_comment_changes(self, doc, since_seq):
+        with self.db() as db:
+            row = db.execute(
+                """
+                SELECT 1 FROM office_events
+                WHERE doc=? AND seq>? AND actor!='__external__'
+                  AND json_extract(payload,'$.kind') IN
+                      ('comment','reply','resolve','reopen','delete_comment')
+                LIMIT 1
+                """,
+                (doc, since_seq),
+            ).fetchone()
+            return row is not None
+
     def apply(
         self,
         doc,
@@ -559,6 +574,7 @@ class Store:
                     )
                     e.update(source=c.source, originalHash=sha)
             extra_rev = None
+            extra_comments = []
             if fmt == "docx" and c.kind in ("set", "suggest"):
                 check(not target.startswith("body@"), "请刷新后使用富文本工具")
                 if target == "body" and vals.get("_word"):
@@ -732,6 +748,45 @@ class Store:
                                 "source": f"外部文档修订 · {authors}",
                                 "status": "pending",
                             }
+                    if c.source and preview and len(preview) >= 6 and preview[5]:
+                        for item in preview[5][:200]:
+                            c_text = (item.get("text") or "").strip()[:2000]
+                            if not c_text:
+                                continue
+                            c_author = (item.get("author") or "外部作者")[:80]
+                            entry = {
+                                "actor": "__external__",
+                                "name": f"外部批注 · {c_author}",
+                                "role": "edit",
+                                "kind": "comment",
+                                "target": "body",
+                                "base": seq,
+                                "ref": 0,
+                                "epoch": s["epoch"],
+                                "stamp": now,
+                                "text": c_text,
+                                "source": f"外部文档批注 · {c_author}",
+                                "resolved": bool(item.get("resolved")),
+                                "replies": [
+                                    {
+                                        "name": (r.get("name") or "外部作者")[:80],
+                                        "text": (r.get("text") or "")[:1800],
+                                    }
+                                    for r in (item.get("replies") or [])[:50]
+                                    if (r.get("text") or "").strip()
+                                ],
+                            }
+                            anc = item.get("anchor")
+                            if (
+                                anc
+                                and 0 <= anc.get("start", 0) < anc.get("end", 0) <= len(value)
+                            ):
+                                entry["anchor"] = {
+                                    "start": anc["start"],
+                                    "end": anc["end"],
+                                    "quote": value[anc["start"] : anc["end"]][:160],
+                                }
+                            extra_comments.append(entry)
                 elif c.kind == "suggest":
                     check(
                         current == c.base
@@ -767,7 +822,7 @@ class Store:
                             "quote": body[c.start : c.end][:160],
                         }
                     s["threads"][str(seq)] = {**e, "resolved": False, "replies": []}
-            elif c.kind in ("reply", "resolve", "reopen"):
+            elif c.kind in ("reply", "resolve", "reopen", "delete_comment"):
                 t = s["threads"].get(ref)
                 check(t and t["stamp"] >= u.since, "讨论不可用")
                 e.update(target=t["target"])
@@ -777,6 +832,13 @@ class Store:
                     )
                     e.update(text=value)
                     t["replies"].append(e.copy())
+                elif c.kind == "delete_comment":
+                    e.update(
+                        text=(t.get("text") or "")[:120],
+                        author=t["actor"],
+                        authorName=t["name"],
+                    )
+                    del s["threads"][ref]
                 else:
                     check(t["resolved"] == (c.kind == "reopen"))
                     t["resolved"] = not t["resolved"]
@@ -1031,7 +1093,7 @@ class Store:
                 (doc, seq, u.id, c.op, now, fingerprint, payload, s["head"]),
             )
             if extra_rev is not None:
-                rseq = seq + 1
+                rseq = s["seq"] + 1
                 rev_entry = {
                     **extra_rev,
                     "seq": rseq,
@@ -1052,6 +1114,31 @@ class Store:
                         now,
                         "",
                         rev_payload,
+                        s["head"],
+                    ),
+                )
+            for c_item in extra_comments:
+                cseq = s["seq"] + 1
+                c_entry = {
+                    **c_item,
+                    "seq": cseq,
+                    "op": f"ext-cmt-{cseq}",
+                    "prev": s["head"],
+                    "content": s["content"],
+                }
+                s["threads"][str(cseq)] = c_entry
+                c_payload = dump(c_entry)
+                s.update(seq=cseq, head=digest(c_payload))
+                db.execute(
+                    "INSERT INTO office_events VALUES(?,?,?,?,?,?,?,?)",
+                    (
+                        doc,
+                        cseq,
+                        "__external__",
+                        c_entry["op"],
+                        now,
+                        "",
+                        c_payload,
                         s["head"],
                     ),
                 )

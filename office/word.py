@@ -209,11 +209,23 @@ def validate_paper(value):
         )
         require(len(opts) == 2 and all(x in ("0", "1") for x in opts))
         return
+    if kind == "tof":
+        require(
+            key in ("图", "表", "公式") and text in ("dots", "line", "none")
+        )
+        require(len(opts) == 2 and all(x in ("0", "1") for x in opts))
+        return
     require(re.fullmatch(PARA["anchor"], key))
     if kind in ("note", "endnote"):
         require(not opts and 0 < len(text) <= 800)
     elif kind == "caption":
         require(not opts and text in ("图", "表", "公式"))
+    elif kind == "bookmark":
+        require(
+            not opts
+            and re.fullmatch(r"[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]{0,39}", text)
+            and not re.match(r"^(?:Ch|Cc|Cn|Ce|Cf|Cb|Ct|Cg)", text)
+        )
     else:
         require(
             kind == "ref"
@@ -311,6 +323,7 @@ def validate(model):
     next_v: dict[int, int] = {}
     row_has_cont = False
     targets = set()
+    bookmark_names = set()
     for p in rows:
         require(type(p) is dict and type(p.get("runs")) is list)
         for k, v in p.items():
@@ -413,10 +426,14 @@ def validate(model):
             if "paper" in r:
                 require(len(r) == 2 and r["t"] == "\ufffc")
                 validate_paper(r["paper"])
-                kind, key, *_ = paper_values(r["paper"])
-                if kind in ("note", "endnote", "caption"):
+                kind, key, val, *_ = paper_values(r["paper"])
+                if kind in ("note", "endnote", "caption", "bookmark"):
                     require(key not in targets)
                     targets.add(key)
+                if kind == "bookmark":
+                    bm_key = val.lower()
+                    require(bm_key not in bookmark_names)
+                    bookmark_names.add(bm_key)
             if "math" in r or "cite" in r:
                 require(r["t"] == "\ufffc" and len(r) == 2)
                 if "math" in r:

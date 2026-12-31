@@ -29,10 +29,11 @@ const reply = ref(0)
 const status = ref('')
 const current = ref(0)
 const reviewList = ref<HTMLElement>()
-const confirmBatch = ref<{ kind: string; ids: number[] } | null>(null)
+const confirmBatch = ref<{ kind: string; ids: number[]; label?: string } | null>(null)
 watch(panel, () => {
   status.value = ''
   if (panel.value === '修订' && word.activeRevision) current.value = word.activeRevision
+  else if (panel.value === '讨论' && word.activeComment) current.value = word.activeComment
   else current.value = 0
   confirmBatch.value = null
 })
@@ -40,6 +41,15 @@ watch(
   () => word.activeRevision,
   (seq) => {
     if (panel.value === '修订' && seq) {
+      current.value = seq
+      nextTick(() => reviewList.value?.querySelector('.review-current')?.scrollIntoView({ block: 'nearest' }))
+    }
+  },
+)
+watch(
+  () => word.activeComment,
+  (seq) => {
+    if (panel.value === '讨论' && seq) {
       current.value = seq
       nextTick(() => reviewList.value?.querySelector('.review-current')?.scrollIntoView({ block: 'nearest' }))
     }
@@ -53,6 +63,7 @@ const labels: Record<string, string> = {
   reply: '回复',
   resolve: '解决讨论',
   reopen: '重新打开',
+  delete_comment: '删除批注',
   suggest: '提议',
   accept: '采纳',
   reject: '拒绝',
@@ -121,6 +132,9 @@ const actionable = computed(() =>
 const ambiguous = computed(
   () => new Set(actionable.value.map((e) => e.target)).size !== actionable.value.length,
 )
+const resolvedVisible = computed(() =>
+  panel.value === '讨论' ? list.value.filter((e) => e.resolved) : [],
+)
 function navigate(dir: number) {
   const items = list.value.filter((e) => panel.value === '讨论' || e.status === 'pending')
   if (!items.length) return
@@ -135,14 +149,50 @@ function navigate(dir: number) {
   nextTick(() => reviewList.value?.querySelector('.review-current')?.scrollIntoView({ block: 'nearest' }))
 }
 function batch(kind: string) {
+  if (kind === 'deleteResolved') {
+    confirmBatch.value = {
+      kind,
+      ids: resolvedVisible.value.map((e) => e.seq),
+      label: `当前筛选结果中已解决的 ${resolvedVisible.value.length} 条批注`,
+    }
+    return
+  }
+  if (kind === 'deleteShown') {
+    const scope = status.value === 'open' ? '未解决' : status.value === 'resolved' ? '已解决' : '全部显示'
+    confirmBatch.value = {
+      kind,
+      ids: list.value.map((e) => e.seq),
+      label: `当前筛选范围（${scope}）中的 ${list.value.length} 条批注`,
+    }
+    return
+  }
   confirmBatch.value = { kind, ids: actionable.value.map((e) => e.seq) }
 }
 function applyBatch() {
   const action = confirmBatch.value
   confirmBatch.value = null
-  if (!action || readonly.value || pending.value || (action.kind === 'accept' && ambiguous.value)) return
+  if (!action || readonly.value || pending.value) return
+  if (action.kind === 'deleteResolved') {
+    if (action.ids.join() !== resolvedVisible.value.map((e) => e.seq).join()) return
+    for (const ref of action.ids) send('delete_comment', { ref })
+    if (action.ids.includes(word.activeComment)) word.activeComment = 0
+    return
+  }
+  if (action.kind === 'deleteShown') {
+    if (action.ids.join() !== list.value.map((e) => e.seq).join()) return
+    for (const ref of action.ids) send('delete_comment', { ref })
+    if (action.ids.includes(word.activeComment)) word.activeComment = 0
+    return
+  }
+  if (action.kind === 'accept' && ambiguous.value) return
   if (action.ids.join() !== actionable.value.map((e) => e.seq).join()) return
   for (const ref of action.ids) send(action.kind, { ref })
+}
+function deleteOne(e: Entry) {
+  if (readonly.value || pending.value) return
+  send('delete_comment', { ref: e.seq })
+  if (word.activeComment === e.seq) word.activeComment = 0
+  if (current.value === e.seq) current.value = 0
 }
 function decide(e: Entry, kind: string) {
   current.value = e.seq
@@ -174,6 +224,8 @@ function comment() {
   reply.value = 0
 }
 function highlight(e: Entry) {
+  current.value = e.seq
+  word.activeComment = e.seq
   if (!e.anchor || e.anchor.lost) return
   const index = (n: number) => [...get('body')].slice(0, n).join('').length
   word.select(index(e.anchor.start), index(e.anchor.end))
@@ -282,6 +334,18 @@ function audit() {
         >
       </select>
       <button @click="navigate(-1)">上一条</button><button @click="navigate(1)">下一条</button>
+      <template v-if="panel === '讨论' && !readonly && list.length">
+        <button v-if="resolvedVisible.length" :disabled="!!pending" @click="batch('deleteResolved')">
+          删除已解决 ({{ resolvedVisible.length }})
+        </button>
+        <button :disabled="!!pending" @click="batch('deleteShown')">
+          删除显示项 ({{ list.length }})
+        </button>
+        <div v-if="confirmBatch && confirmBatch.kind.startsWith('delete')" role="alert">
+          确认删除{{ confirmBatch.label }}？删除记录将保留在审阅历史中。
+          <button @click="confirmBatch = null">取消</button><button @click="applyBatch">确认删除</button>
+        </div>
+      </template>
       <template v-if="panel === '修订' && !readonly && actionable.length">
         <button :disabled="!!pending || ambiguous" @click="batch('accept')">
           接受全部 ({{ actionable.length }})
@@ -301,7 +365,11 @@ function audit() {
         v-for="e in list"
         :key="e.seq"
         :class="{ 'review-current': current === e.seq }"
-        @click="panel === '修订' && e.status === 'pending' && ((current = e.seq), (word.activeRevision = e.seq), word.run('revFocus', String(e.seq)))"
+        @click="
+          panel === '修订' && e.status === 'pending'
+            ? ((current = e.seq), (word.activeRevision = e.seq), word.run('revFocus', String(e.seq)))
+            : panel === '讨论' && highlight(e)
+        "
       >
         <strong>{{ e.name }}</strong> {{ labels[e.kind] }}
         <small>#{{ e.seq }} · {{ new Date(e.stamp * 1000).toLocaleString('zh-CN') }}</small>
@@ -347,10 +415,11 @@ function audit() {
         </div>
         <footer v-if="!readonly">
           <template v-if="panel === '讨论'"
-            ><button v-if="!e.resolved" @click="reply = e.seq"><CornerUpLeft />回复</button
-            ><button @click="send(e.resolved ? 'reopen' : 'resolve', { ref: e.seq })">
+            ><button v-if="!e.resolved" @click.stop="reply = e.seq"><CornerUpLeft />回复</button
+            ><button @click.stop="send(e.resolved ? 'reopen' : 'resolve', { ref: e.seq })">
               {{ e.resolved ? '重新打开' : '解决' }}
-            </button></template
+            </button
+            ><button :disabled="!!pending" @click.stop="deleteOne(e)">删除</button></template
           >
           <template v-if="panel === '修订'"
             ><template v-if="e.status === 'pending'"

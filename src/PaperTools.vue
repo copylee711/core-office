@@ -8,10 +8,16 @@ import { readonly } from './session'
 const props = defineProps<{ kind: string; initial: string[]; targets: Target[]; stale: boolean }>()
 const emit = defineEmits<{ close: []; save: [string[]]; remove: []; navigate: [number] }>()
 const title = (
-  { note: '脚注', endnote: '尾注', ref: '交叉引用', caption: '插入题注', toc: '目录设置', style: '修改样式' } as Record<
-    string,
-    string
-  >
+  {
+    note: '脚注',
+    endnote: '尾注',
+    ref: '交叉引用',
+    caption: '插入题注',
+    toc: '目录设置',
+    tof: '图表目录',
+    bookmark: '书签',
+    style: '修改样式',
+  } as Record<string, string>
 )[props.kind]
 const isNoteKind = props.kind === 'note' || props.kind === 'endnote'
 const noteLabel = props.kind === 'endnote' ? '尾注' : '脚注'
@@ -32,16 +38,40 @@ if ((category.value === '脚注' || category.value === '尾注') && !props.initi
 const link = ref(props.initial[3] !== '0')
 watch(category, () => {
   target.value = options.value[0]?.pos
-  mode.value = category.value === '标题' ? 'text' : 'number'
+  mode.value = category.value === '标题' || category.value === '书签' ? 'text' : 'number'
 })
 const caption = ref('图')
 const description = ref('')
 const above = ref(false)
 watch(caption, () => (above.value = caption.value === '表'))
 const depth = ref(props.initial[1] || '3')
+const tofLabel = ref(props.initial[1] && ['图', '表', '公式'].includes(props.initial[1]) ? props.initial[1] : '图')
 const leader = ref(props.initial[2] || 'dots')
 const pages = ref(props.initial[3] !== '0')
 const jump = ref(props.initial[4] !== '0')
+const bmName = ref('')
+const bmSort = ref<'pos' | 'name'>('pos')
+const bookmarks = computed(() => {
+  const list = props.targets.filter((t) => t.kind === '书签')
+  return bmSort.value === 'name'
+    ? [...list].sort((a, b) => a.text.localeCompare(b.text, 'zh-CN'))
+    : list
+})
+const selectedBm = ref<number | undefined>(
+  props.targets.find((t) => t.kind === '书签' && t.id === props.initial[1])?.pos ??
+    props.targets.find((t) => t.kind === '书签')?.pos,
+)
+const bmError = computed(() => {
+  const v = bmName.value.trim()
+  if (!v) return ''
+  if (!/^[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]{0,39}$/.test(v))
+    return '需以字母或汉字开头，仅含字母、汉字、数字或下划线（1–40 字）'
+  if (/^(?:Ch|Cc|Cn|Ce|Cf|Cb|Ct|Cg)/.test(v))
+    return '名称不能使用内部保留前缀（Ch/Cc/Cn/Ce/Cf/Cb/Ct/Cg）'
+  if (props.targets.some((t) => t.kind === '书签' && t.text.toLowerCase() === v.toLowerCase()))
+    return '书签名已存在，请更换名称或先删除旧书签'
+  return ''
+})
 const key = ref<HKey>((props.initial[0] as HKey) || 'h1')
 const style = ref(definition(word.layout, key.value))
 watch(key, () => (style.value = definition(word.layout, key.value)))
@@ -50,7 +80,8 @@ const canSave = computed(
     !readonly.value &&
     !props.stale &&
     (!isNoteKind || note.value.trim()) &&
-    (props.kind !== 'ref' || target.value !== undefined),
+    (props.kind !== 'ref' || target.value !== undefined) &&
+    (props.kind !== 'bookmark' || (Boolean(bmName.value.trim()) && !bmError.value)),
 )
 function save() {
   if (!canSave.value) return
@@ -70,9 +101,23 @@ function save() {
         pages.value ? '1' : '0',
         jump.value ? '1' : '0',
       ])
+    case 'tof':
+      return emit('save', [
+        'tof',
+        tofLabel.value,
+        leader.value,
+        pages.value ? '1' : '0',
+        jump.value ? '1' : '0',
+      ])
+    case 'bookmark':
+      return emit('save', ['bookmark', bmName.value.trim()])
     case 'ref':
       return emit('save', ['ref', String(target.value), mode.value, link.value ? '1' : '0'])
   }
+}
+function deleteBookmark() {
+  if (readonly.value || props.stale || selectedBm.value === undefined) return
+  emit('save', ['bookmarkDelete', String(selectedBm.value)])
 }
 onMounted(() => {
   dialog.value?.showModal()
@@ -215,6 +260,66 @@ onMounted(() => {
           引言 {{ pages ? (leader === 'dots' ? '········ 1' : leader === 'line' ? '—— 1' : '　1') : '' }}
         </div>
       </template>
+      <template v-if="kind === 'tof'">
+        <label
+          >题注标签<select v-model="tofLabel">
+            <option value="图">图</option>
+            <option value="表">表</option>
+            <option value="公式">公式</option>
+          </select></label
+        >
+        <label><input type="checkbox" v-model="pages" />显示页码并右对齐</label>
+        <label
+          >前导符<select v-model="leader" :disabled="!pages">
+            <option value="dots">········</option>
+            <option value="line">——</option>
+            <option value="none">无</option>
+          </select></label
+        >
+        <label><input type="checkbox" v-model="jump" />将条目链接到题注</label>
+        <div class="sample">
+          {{ tofLabel === '公式' ? '(1) 核心公式' : tofLabel + ' 1 示例说明' }}
+          {{ pages ? (leader === 'dots' ? '········ 1' : leader === 'line' ? '—— 1' : '　1') : '' }}
+        </div>
+      </template>
+      <template v-if="kind === 'bookmark'">
+        <label v-if="!readonly"
+          >书签名称<input
+            v-model="bmName"
+            maxlength="40"
+            placeholder="例如：研究方法 或 sec_intro"
+        /></label>
+        <small v-if="bmError" role="alert" style="color: #a4262c">{{ bmError }}</small>
+        <div class="row">
+          <span>排序方式</span>
+          <label><input type="radio" v-model="bmSort" value="pos" />位置</label>
+          <label><input type="radio" v-model="bmSort" value="name" />名称</label>
+        </div>
+        <label class="stack"
+          >文档中的书签（{{ bookmarks.length }}）<select v-model="selectedBm" size="6" aria-label="已有书签">
+            <option v-for="b in bookmarks" :key="b.pos" :value="b.pos">{{ b.text }}</option>
+          </select></label
+        >
+        <small v-if="!bookmarks.length">当前文档暂无书签。输入名称后点击“添加”即可在光标处创建。</small>
+        <div class="row">
+          <button
+            type="button"
+            :disabled="selectedBm === undefined"
+            @click="selectedBm !== undefined && emit('navigate', selectedBm)"
+          >
+            定位
+          </button>
+          <button
+            v-if="!readonly"
+            type="button"
+            class="danger"
+            :disabled="selectedBm === undefined || stale"
+            @click="deleteBookmark"
+          >
+            删除书签
+          </button>
+        </div>
+      </template>
       <template v-if="kind === 'caption'">
         <label
           >标签<select v-model="caption">
@@ -237,7 +342,10 @@ onMounted(() => {
         <div class="row">
           <label
             >引用类型<select v-model="category">
-              <option v-for="name in ['标题', '图', '表', '公式', '脚注', '尾注', '编号项', '参考文献']" :key="name">
+              <option
+                v-for="name in ['标题', '图', '表', '公式', '书签', '脚注', '尾注', '编号项', '参考文献']"
+                :key="name"
+              >
                 {{ name }}
               </option>
             </select></label
@@ -245,9 +353,9 @@ onMounted(() => {
           <label
             >引用内容<select v-model="mode">
               <option v-if="category !== '脚注' && category !== '尾注'" value="text">
-                {{ category === '标题' ? '标题文字' : '完整文字' }}
+                {{ category === '标题' ? '标题文字' : category === '书签' ? '书签名称' : '完整文字' }}
               </option>
-              <option value="number">编号</option>
+              <option v-if="category !== '书签'" value="number">编号</option>
               <option value="page">页码</option>
             </select></label
           >
@@ -270,15 +378,25 @@ onMounted(() => {
       <footer>
         <button
           type="button"
-          v-if="initial.length && kind !== 'style' && !readonly"
+          v-if="initial.length && kind !== 'style' && kind !== 'bookmark' && !readonly"
           class="danger"
           :disabled="stale"
           @click="emit('remove')"
         >
-          删除{{ kind === 'note' ? '脚注' : kind === 'endnote' ? '尾注' : kind === 'toc' ? '目录' : '引用' }}
+          删除{{
+            kind === 'note'
+              ? '脚注'
+              : kind === 'endnote'
+                ? '尾注'
+                : kind === 'toc'
+                  ? '目录'
+                  : kind === 'tof'
+                    ? '图表目录'
+                    : '引用'
+          }}
         </button>
         <button v-if="!readonly" type="submit" class="primary" :disabled="!canSave">
-          {{ initial.length ? '确定' : kind === 'style' ? '确定' : '插入' }}
+          {{ kind === 'bookmark' ? '添加' : initial.length ? '确定' : kind === 'style' ? '确定' : '插入' }}
         </button>
         <button type="button" @click="emit('close')">{{ readonly ? '关闭' : '取消' }}</button>
       </footer>
@@ -344,7 +462,7 @@ select {
   box-sizing: border-box;
   accent-color: #185abd;
 }
-input:not([type='checkbox']),
+input:not([type='checkbox']):not([type='radio']),
 select {
   height: 34px;
   flex: 1;

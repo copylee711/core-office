@@ -71,6 +71,8 @@ class PaperWriter:
         self.targets = {}
         self.numbers = {}
         self.captions = {}
+        self.caption_entries = {"图": [], "表": [], "公式": []}
+        self.bookmark_names = {}
         self.headings = []
         self.counts = {}
         levels = {}
@@ -135,6 +137,13 @@ class PaperWriter:
                     )
                     if kind == "caption":
                         self.captions[key] = text
+                        cap_num = f"({num})" if val == "公式" else val + " " + num
+                        entry_line = (
+                            f"{cap_num} {text.strip()}".strip()
+                            if text.strip()
+                            else cap_num
+                        )
+                        self.caption_entries.setdefault(val, []).append(entry_line)
                     self.targets[key] = (
                         ("Cn", num)
                         if kind == "note"
@@ -142,6 +151,9 @@ class PaperWriter:
                         if kind == "endnote"
                         else ("Cc", f"({num})" if val == "公式" else val + " " + num)
                     )
+                elif kind == "bookmark":
+                    self.bookmark_names[key] = val
+                    self.targets[key] = ("", val)
 
     def start(self, p, name):
         self.marks += 1
@@ -216,6 +228,28 @@ class PaperWriter:
             if val == "公式":
                 p.add_run(")")
             self.end(p, mark)
+        elif kind == "bookmark":
+            mark = self.start(p, val)
+            self.end(p, mark)
+        elif kind == "tof":
+            if p._p.getparent() == self.doc.element.body:
+                title = p.insert_paragraph_before(f"{key}目录", style="TOC Heading")
+                title.paragraph_format.keep_with_next = True
+                title.runs[0].bold = True
+                title.runs[0].font.size = Pt(16)
+                title.runs[0].font.color.rgb = RGBColor.from_string("222222")
+            code = rf'TOC \c "{key}"'
+            if opts[0] == "0":
+                code += r" \n"
+            if opts[1] == "1":
+                code += r" \h"
+            mark = self.start(p, "Cg" + val + str(self.marks))
+            field(
+                p,
+                code,
+                "\n".join(self.caption_entries.get(key, [])) or f"请更新{key}目录",
+            )
+            self.end(p, mark)
         elif kind == "toc":
             if p._p.getparent() == self.doc.element.body:
                 title = p.insert_paragraph_before("目录", style="TOC Heading")
@@ -244,6 +278,9 @@ class PaperWriter:
             if key in self.numbers and val == "number":
                 prefix = "Cb"
                 result = self.numbers[key]
+            ref_target = (
+                self.bookmark_names[key] if key in self.bookmark_names else prefix + key
+            )
             code = (
                 "PAGEREF"
                 if val == "page"
@@ -254,7 +291,7 @@ class PaperWriter:
             switch = r" \n" if val == "number" and prefix == "Ch" else ""
             if opts[0] == "1":
                 switch += r" \h"
-            field(p, f"{code} {prefix}{key}{switch}", "?" if val == "page" else result)
+            field(p, f"{code} {ref_target}{switch}", "?" if val == "page" else result)
 
     def finish(self):
         package = self.doc.part.package
@@ -366,17 +403,30 @@ class PaperReader:
         blocks = list(body.xpath(".//w:p"))
         toc_titles = {s.style_id for s in doc.styles if s.name == "TOC Heading"}
         bookmarks = {}
+        seen_user_bookmarks = set()
         for i, p in enumerate(blocks):
-            for name in p.xpath("./w:bookmarkStart/@w:name"):
+            for bnode in p.findall(qn("w:bookmarkStart")):
+                name = bnode.get(qn("w:name"), "")
                 if re.fullmatch(r"Ch[A-Za-z]\w{0,35}", name, re.ASCII):
                     self.anchors[p] = name[2:]
+                    bookmarks[name] = self.anchors[p]
                 elif re.fullmatch(r"_Ref\d{1,20}", name) and p.xpath(
                     "./w:pPr/w:pStyle"
                 ):
                     self.anchors.setdefault(p, f"Heading{i}")
-                else:
-                    continue
-                bookmarks[name] = self.anchors[p]
+                    bookmarks[name] = self.anchors[p]
+                elif (
+                    re.fullmatch(
+                        r"[A-Za-z\u4e00-\u9fff][A-Za-z0-9_\u4e00-\u9fff]{0,39}",
+                        name,
+                    )
+                    and not re.match(r"^(?:Ch|Cc|Cn|Ce|Cf|Cb|Ct|Cg)", name)
+                    and name.lower() not in seen_user_bookmarks
+                ):
+                    seen_user_bookmarks.add(name.lower())
+                    uid = f"Bm{i}_{len(seen_user_bookmarks)}"
+                    if self.atom(bnode, ["bookmark", uid, name], warnings):
+                        bookmarks[name] = uid
         # Only consume a cached result once the matching end has been found.
         stack = []
         for i, p in enumerate(blocks):
@@ -390,7 +440,7 @@ class PaperReader:
                     (
                         n
                         for n in reversed(marks.values())
-                        if n.startswith(("Cn", "Ce", "Cc", "Ct"))
+                        if n.startswith(("Cn", "Ce", "Cc", "Ct", "Cg"))
                     ),
                     "",
                 )
@@ -431,7 +481,7 @@ class PaperReader:
                     if stack:
                         continue
                     data = self.decode(code, name, bookmarks)
-                    if not data or (start != i and data[0] != "toc"):
+                    if not data or (start != i and data[0] not in ("toc", "tof")):
                         continue
                     if start != i and any(
                         x.getparent() != body for x in blocks[start : i + 1]
@@ -439,14 +489,17 @@ class PaperReader:
                         continue
                     if not self.atom(first, data, warnings):
                         continue
-                    if data[0] == "toc" and start:
+                    if data[0] in ("toc", "tof") and start:
                         prev = blocks[start - 1]
                         styles = prev.xpath("./w:pPr/w:pStyle/@w:val")
+                        expected_title = (
+                            "目录" if data[0] == "toc" else f"{data[1]}目录"
+                        )
                         if (
                             styles
                             and styles[0] in toc_titles
                             and "".join(prev.xpath("./w:r/w:t/text()")).strip()
-                            == "目录"
+                            == expected_title
                         ):
                             self.skip.add(prev)
                     for j in range(start, i + 1):
@@ -504,6 +557,16 @@ class PaperReader:
         op = tokens[0].upper()
         link = "1" if "\\h" in tokens else "0"
         if op == "TOC":
+            cap = re.search(r'\\c\s+"?(图|表|公式)"?', code)
+            if cap:
+                leader = re.match(r"Cg(dots|line|none)", mark)
+                return [
+                    "tof",
+                    cap[1],
+                    leader[1] if leader else "dots",
+                    "0" if "\\n" in tokens else "1",
+                    link,
+                ]
             depth = re.search(r"1-([1-6])", code)
             leader = re.match(r"Ct(dots|line|none)", mark)
             return [

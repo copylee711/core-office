@@ -905,9 +905,12 @@
 .paper-ref,.paper-caption {background:#eef3f7}
 .paper-ref.broken {color:#b52720}
 .paper-ref:hover,.toc-entry[data-jump]:hover {color:#185abd;text-decoration:underline}
-.paper-toc {display:block;position:relative;line-height:1.8;text-indent:0;margin:4px 0 12px;padding:8px 12px;border:1px solid transparent;cursor:default}
-.paper-toc:hover,.paper-toc:focus-within {border-color:#b6c7d7}
-.paper-toc strong {font-size:16pt;color:#222}
+.paper-toc,.paper-tof {display:block;position:relative;line-height:1.8;text-indent:0;margin:4px 0 12px;padding:8px 12px;border:1px solid transparent;cursor:default}
+.paper-toc:hover,.paper-toc:focus-within,.paper-tof:hover,.paper-tof:focus-within {border-color:#b6c7d7}
+.paper-toc strong,.paper-tof strong {font-size:16pt;color:#222}
+.paper-bookmark {display:inline-block;font:11px/1.35 system-ui;color:#185abd;background:#eef4fc;border:1px solid #c5daf4;border-radius:3px;padding:0 4px;margin:0 2px;vertical-align:baseline}
+.comment-anchor {background:rgba(255,212,77,0.32);border-bottom:2px solid #d49b00;cursor:pointer}
+.comment-anchor-active {background:rgba(255,180,0,0.52);border-bottom:2px solid #b35900;box-shadow:0 0 0 1px rgba(179,89,0,0.28)}
 .toc-actions {float:right;display:flex;gap:2px}
 .toc-actions button {font:12px system-ui;padding:4px 7px;border:1px solid #dce2e6;border-radius:4px;background:#fff;color:#244469}
 .toc-actions button:hover {background:#eaf2fb}
@@ -920,6 +923,6 @@
 .page-notes::before {content:'';display:block;border-top:1px solid #333;width:32%;margin:4px 0 6px}
 .page-endnotes-head {font:600 11px/1.4 system-ui;color:#4b5563;margin:6px 0 2px;border-top:1px dashed #9ca3af;padding-top:4px}
 button.paper-note-box,.paper-note-box {display:block;box-sizing:border-box;width:100%;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 宋体,serif;min-height:0;height:auto;padding:2px 0;color:#222;background:transparent;border:none}
-@media print {.toc-actions{display:none}.paper-ref,.paper-caption{background:none}.paper-note{color:inherit}}
+@media print {.toc-actions,.paper-bookmark{display:none}.paper-ref,.paper-caption{background:none}.paper-note{color:inherit}}
 
 .paper-dialog select[size]{display:block;overflow:auto}.paper-dialog select[size] option{display:block;padding:4px}

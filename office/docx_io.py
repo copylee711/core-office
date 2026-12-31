@@ -10,7 +10,10 @@ from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
 from docx.enum.text import WD_LINE_SPACING as LineRule
+from docx.opc.constants import CONTENT_TYPE as CT
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
@@ -83,11 +86,6 @@ def _check(data, warnings):
                 if name.endswith(".rels") and b"External" in raw:
                     warnings.add("保留支持的超链接，不请求外部资源")
         body = package.read("word/document.xml")
-        if re.search(
-            rb"<w:(?:commentReference|commentRangeStart)\b",
-            body,
-        ):
-            warnings.add("原文件的批注不会导入")
         if re.search(
             rb"<w:(?:moveFrom|moveTo|rPrChange|pPrChange|tblGridChange|trPrChange|tcPrChange|sectPrChange)\b",
             body,
@@ -259,13 +257,22 @@ def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
             attrs["tabs"] = ";".join(parsed_tabs)
     blocks = [{**attrs, "runs": []}]
 
+    def _cur_offset():
+        return sum(len(r["t"]) for r in blocks[-1]["runs"])
+
+    def _record_cmark(kind, cid):
+        if cid is not None:
+            blocks[-1].setdefault("_cmarks", []).append((kind, cid, _cur_offset()))
+
     def append_run(node, extra_marks=None):
         run = Run(node, p)
         marks = _marks(run)
         if extra_marks:
             marks.update(extra_marks)
         for el in node:
-            if el.tag == qn("w:br") and el.get(qn("w:type")) == "page":
+            if el.tag == qn("w:commentReference"):
+                _record_cmark("ref", el.get(qn("w:id")))
+            elif el.tag == qn("w:br") and el.get(qn("w:type")) == "page":
                 blocks.append({**attrs, "break": "1", "runs": []})
             elif el.tag == qn("w:br") and el.get(qn("w:type")) == "column":
                 if not blocks[-1]["runs"]:
@@ -423,11 +430,19 @@ def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
                         runs.append({"t": text, **marks})
 
     for node in p._p.xpath(
-        "./w:r|./w:fldSimple|./w:hyperlink|./w:ins|./w:del|./m:oMath|./m:oMathPara"
+        "./w:r|./w:fldSimple|./w:hyperlink|./w:ins|./w:del|./m:oMath|./m:oMathPara|./w:bookmarkStart|./w:commentRangeStart|./w:commentRangeEnd"
     ):
+        if node.tag == qn("w:commentRangeStart"):
+            _record_cmark("start", node.get(qn("w:id")))
+            continue
+        if node.tag == qn("w:commentRangeEnd"):
+            _record_cmark("end", node.get(qn("w:id")))
+            continue
         if node in paper.fields:
             if paper.fields[node]:
                 blocks[-1]["runs"].append(paper.fields[node])
+            continue
+        if node.tag == qn("w:bookmarkStart"):
             continue
         if node.tag == qn("w:fldSimple"):
             for child in node.findall(qn("w:r")):
@@ -526,11 +541,88 @@ def _footer_text(paragraph):
     return "".join(result).strip()
 
 
-def read_docx(data, revisions_out=None, rev_mode="base"):
+def _read_comments_parts(doc):
+    raw_comments = {}
+    resolved_para_ids = set()
+    W14_PARA_ID = "{http://schemas.microsoft.com/office/word/2010/wordml}paraId"
+    W15_PARA_ID = "{http://schemas.microsoft.com/office/word/2012/wordml}paraId"
+    W15_DONE = "{http://schemas.microsoft.com/office/word/2012/wordml}done"
+    for rel in doc.part.rels.values():
+        if rel.is_external:
+            continue
+        if rel.reltype.endswith("/commentsExtended"):
+            try:
+                root = etree.fromstring(
+                    rel.target_part.blob,
+                    etree.XMLParser(resolve_entities=False, no_network=True),
+                )
+                for ex in root:
+                    pid = ex.get(W15_PARA_ID)
+                    if pid and ex.get(W15_DONE) in ("1", "true"):
+                        resolved_para_ids.add(pid)
+            except etree.XMLSyntaxError:
+                pass
+    for rel in doc.part.rels.values():
+        if rel.is_external:
+            continue
+        if rel.reltype.endswith("/comments"):
+            try:
+                root = etree.fromstring(
+                    rel.target_part.blob,
+                    etree.XMLParser(resolve_entities=False, no_network=True),
+                )
+            except etree.XMLSyntaxError:
+                continue
+            for c_el in root.findall(qn("w:comment")):
+                cid = c_el.get(qn("w:id"))
+                if cid is None:
+                    continue
+                author = re.sub(
+                    r"[\x00-\x1f]", "", (c_el.get(qn("w:author")) or "外部作者")
+                ).strip()[:80] or "外部作者"
+                date = (c_el.get(qn("w:date")) or "")[:40]
+                paras = c_el.findall(qn("w:p"))
+                main_lines = []
+                replies = []
+                done = False
+                for p_el in paras:
+                    pid = p_el.get(W14_PARA_ID)
+                    if pid and pid in resolved_para_ids:
+                        done = True
+                    line = "".join(t.text or "" for t in p_el.iter(qn("w:t")))
+                    line = re.sub(r"[\x00-\x08\x0b-\x1f]", "", line).strip()
+                    if not line:
+                        continue
+                    rep = re.fullmatch(r"\[回复 · ([^\]]{1,80})\]\s*(.+)", line)
+                    if rep and main_lines:
+                        replies.append(
+                            {
+                                "name": rep[1].strip()[:80],
+                                "text": rep[2].strip()[:1800],
+                            }
+                        )
+                    else:
+                        main_lines.append(line)
+                text = "\n".join(main_lines).strip()[:2000]
+                if not text:
+                    continue
+                raw_comments[cid] = {
+                    "id": cid,
+                    "author": author,
+                    "date": date,
+                    "text": text,
+                    "resolved": done,
+                    "replies": replies[:50],
+                }
+    return raw_comments
+
+
+def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
     warnings = set()
     _check(data, warnings)
     doc = Document(io.BytesIO(data))
     rev_log = []
+    raw_comments = _read_comments_parts(doc) if rev_mode == "base" else {}
     page = PAGE.copy()
     bg = doc._element.xpath("./w:background/@w:color")
     if bg and re.fullmatch("[0-9a-fA-F]{6}", bg[0]):
@@ -751,6 +843,7 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                     if i == 1 and row_h is not None:
                         cell_attrs["rowH"] = str(row_h)
                     runs = []
+                    cell_cmarks = []
                     if vmerge != "continue":
                         p_els = tc.findall(qn("w:p"))
                         for j, p_el in enumerate(p_els):
@@ -759,6 +852,7 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                                     runs[-1]["t"] += "\n"
                                 else:
                                     runs.append({"t": "\n"})
+                            base_cell_off = sum(len(r["t"]) for r in runs)
                             parts = _paragraph(
                                 Paragraph(p_el, el),
                                 warnings,
@@ -771,8 +865,12 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                                 for k in ("align", "line", "shading", *FLOW):
                                     if k in parts[0]:
                                         cell_attrs[k] = parts[0][k]
+                            part_off = base_cell_off
                             for part in parts:
+                                for mk_kind, mk_cid, mk_pos in part.pop("_cmarks", ()):
+                                    cell_cmarks.append((mk_kind, mk_cid, part_off + mk_pos))
                                 for r in part["runs"]:
+                                    part_off += len(r["t"])
                                     if (
                                         runs
                                         and "img" not in r
@@ -794,6 +892,8 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                                     else:
                                         runs.append(r)
                     blk = {**cell_attrs, "cell": f"{i}/{len(tcs)}", "runs": runs}
+                    if cell_cmarks:
+                        blk["_cmarks"] = cell_cmarks
                     if w_px is not None:
                         raw_widths.append((blk, w_px, span))
                     row_blocks.append((offset, span, blk))
@@ -843,9 +943,22 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
         blocks = [{"runs": []}]
     prev_num_id = None
     prev_list_style = None
+    c_starts = {}
+    c_ends = {}
+    c_refs = set()
+    flat_cursor = 0
     for blk in blocks:
         nid = blk.pop("_numId", None)
         nstart = blk.pop("_numStart", None)
+        for mk_kind, mk_cid, mk_pos in blk.pop("_cmarks", ()):
+            abs_pos = flat_cursor + mk_pos
+            if mk_kind == "start":
+                c_starts.setdefault(mk_cid, abs_pos)
+            elif mk_kind == "end":
+                c_ends[mk_cid] = abs_pos
+            elif mk_kind == "ref":
+                c_refs.add(mk_cid)
+        flat_cursor += sum(len(r["t"]) for r in blk["runs"]) + 1
         if blk.get("list") == "number" and nid:
             cur_style = blk.get("listStyle") or "decimal"
             if nid != prev_num_id and (
@@ -858,6 +971,45 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
         else:
             prev_num_id = None
             prev_list_style = None
+    imported_comments = []
+    if raw_comments:
+        body_text = "\n".join("".join(r["t"] for r in b["runs"]) for b in blocks)
+        seen_cids = list(
+            dict.fromkeys([*c_starts.keys(), *c_ends.keys(), *c_refs, *raw_comments.keys()])
+        )
+        for cid in seen_cids:
+            info = raw_comments.get(cid)
+            if not info:
+                continue
+            item = {
+                "author": info["author"],
+                "date": info["date"],
+                "text": info["text"],
+                "resolved": info["resolved"],
+                "replies": info["replies"],
+            }
+            st = c_starts.get(cid)
+            en = c_ends.get(cid)
+            if (
+                st is not None
+                and en is not None
+                and 0 <= st < en <= len(body_text)
+            ):
+                item["anchor"] = {
+                    "start": st,
+                    "end": en,
+                    "quote": body_text[st:en][:160],
+                }
+            imported_comments.append(item)
+        if imported_comments:
+            c_authors = "、".join(
+                dict.fromkeys(c["author"] for c in imported_comments)
+            )[:80]
+            warnings.add(
+                f"检测到 {len(imported_comments)} 条外部批注（来自 {c_authors}），导入后将保留在讨论面板中，外部作者仅作来源记录"
+            )
+            if comments_out is not None:
+                comments_out.extend(imported_comments)
     if rev_log:
         authors = "、".join(dict.fromkeys(item["author"] for item in rev_log))[:80]
         warnings.add(
@@ -868,10 +1020,12 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
     return validate({"page": page, "blocks": blocks}), sorted(warnings)
 
 
-def read_docx_with_revisions(data):
+def read_docx_with_revisions(data, comments_out=None):
     """Return (base_model, warnings, revised_model_or_none, revisions_list)."""
     revs = []
-    base_model, warnings = read_docx(data, revisions_out=revs, rev_mode="base")
+    base_model, warnings = read_docx(
+        data, revisions_out=revs, rev_mode="base", comments_out=comments_out
+    )
     if not revs:
         return base_model, warnings, None, []
     revised_model, _ = read_docx(data, rev_mode="revised")
@@ -1226,7 +1380,211 @@ def _write(p, block, num_id=None, block_revs=None, rev_counter=None, paper=None)
         p.add_run(suffix)
 
 
-def write_docx(model, revisions=None):
+def _child_text_len(el):
+    if el.tag == qn("w:r"):
+        if el.find(qn("w:drawing")) is not None:
+            return 1
+        if (
+            el.find(qn("w:footnoteReference")) is not None
+            or el.find(qn("w:endnoteReference")) is not None
+        ):
+            return 1
+        return sum(
+            len(c.text or "") if c.tag in (qn("w:t"), qn("w:delText")) else 1
+            for c in el
+            if c.tag
+            in (qn("w:t"), qn("w:delText"), qn("w:tab"), qn("w:br"), qn("w:cr"))
+        )
+    if el.tag == qn("w:hyperlink"):
+        return sum(_child_text_len(c) for c in el)
+    if el.tag in (qn("m:oMath"), qn("m:oMathPara")):
+        return 1
+    return 0
+
+
+def _split_plain_run(r_el, offset):
+    t_els = [c for c in r_el if c.tag == qn("w:t")]
+    if len(t_els) != 1 or any(
+        c.tag not in (qn("w:rPr"), qn("w:t")) for c in r_el
+    ):
+        return None
+    txt = t_els[0].text or ""
+    if not (0 < offset < len(txt)):
+        return None
+    left_txt, right_txt = txt[:offset], txt[offset:]
+    t_els[0].text = left_txt
+    t_els[0].set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    r_right = OxmlElement("w:r")
+    rpr = r_el.find(qn("w:rPr"))
+    if rpr is not None:
+        r_right.append(etree.fromstring(etree.tostring(rpr)))
+    t_right = OxmlElement("w:t")
+    t_right.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    t_right.text = right_txt
+    r_right.append(t_right)
+    r_el.addnext(r_right)
+    return r_right
+
+
+def _inject_comment_markers(p_el, markers):
+    """Insert (local_offset, order, elem) markers into paragraph XML preserving run formatting."""
+    for target_off, _, elem in sorted(markers, key=lambda x: (x[0], x[1])):
+        cur = 0
+        placed = False
+        for child in list(p_el):
+            if child.tag in (
+                qn("w:pPr"),
+                qn("w:bookmarkStart"),
+                qn("w:bookmarkEnd"),
+                qn("w:commentRangeStart"),
+                qn("w:commentRangeEnd"),
+            ):
+                continue
+            clen = _child_text_len(child)
+            if clen == 0:
+                continue
+            if target_off <= cur:
+                child.addprevious(elem)
+                placed = True
+                break
+            if cur < target_off < cur + clen:
+                if child.tag == qn("w:r"):
+                    right_el = _split_plain_run(child, target_off - cur)
+                    if right_el is not None:
+                        right_el.addprevious(elem)
+                        placed = True
+                        break
+                child.addnext(elem)
+                placed = True
+                break
+            cur += clen
+            if target_off == cur:
+                child.addnext(elem)
+                placed = True
+                break
+        if not placed:
+            p_el.append(elem)
+
+
+def _write_comments_parts(doc, emitted_paras, spans, comments):
+    from datetime import UTC, datetime
+
+    W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
+    W15_NS = "http://schemas.microsoft.com/office/word/2012/wordml"
+    W14_PARA_ID = f"{{{W14_NS}}}paraId"
+    W15_PARA_ID = f"{{{W15_NS}}}paraId"
+    W15_DONE = f"{{{W15_NS}}}done"
+    W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
+    comments_root = etree.Element(
+        qn("w:comments"), nsmap={"w": W_NS, "w14": W14_NS}
+    )
+    ext_root = etree.Element(
+        f"{{{W15_NS}}}commentsEx", nsmap={"w15": W15_NS}
+    )
+    block_markers: dict[int, list] = {}
+    total_len = spans[-1][2] if spans else 0
+
+    def locate(offset):
+        for idx, b_start, b_end in spans:
+            if b_start <= offset <= b_end:
+                return idx, offset - b_start
+        return (len(spans) - 1, spans[-1][2] - spans[-1][1]) if spans else (0, 0)
+
+    cid = 0
+    for thread in comments:
+        text = (thread.get("text") or "").strip()
+        if not text:
+            continue
+        author = (thread.get("name") or thread.get("author") or "协作者")[:80]
+        if author.startswith("外部批注 · "):
+            author = author[len("外部批注 · ") :] or "外部作者"
+        stamp = thread.get("stamp", 0)
+        iso_date = (
+            datetime.fromtimestamp(stamp, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if isinstance(stamp, (int, float)) and stamp > 0
+            else (thread.get("date") or "2026-01-01T00:00:00Z")
+        )
+        c_el = etree.SubElement(comments_root, qn("w:comment"))
+        c_el.set(qn("w:id"), str(cid))
+        c_el.set(qn("w:author"), author)
+        c_el.set(qn("w:date"), iso_date)
+        c_el.set(qn("w:initials"), author[:2])
+
+        para_id = f"{0x10000000 + cid:08X}"
+        lines = [line for line in text.split("\n") if line] or [text]
+        for rep in thread.get("replies") or []:
+            r_txt = (rep.get("text") or "").strip()
+            r_name = (rep.get("name") or "协作者")[:80]
+            if r_txt:
+                lines.append(f"[回复 · {r_name}] {r_txt}")
+        last_p = None
+        for line in lines:
+            p_el = etree.SubElement(c_el, qn("w:p"))
+            r_el = etree.SubElement(p_el, qn("w:r"))
+            t_el = etree.SubElement(r_el, qn("w:t"))
+            t_el.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            t_el.text = line
+            last_p = p_el
+        if last_p is not None:
+            last_p.set(W14_PARA_ID, para_id)
+        ex_el = etree.SubElement(ext_root, f"{{{W15_NS}}}commentEx")
+        ex_el.set(W15_PARA_ID, para_id)
+        ex_el.set(W15_DONE, "1" if thread.get("resolved") else "0")
+
+        anchor = thread.get("anchor")
+        if (
+            anchor
+            and not anchor.get("lost")
+            and 0 <= anchor.get("start", 0) < anchor.get("end", 0) <= total_len
+        ):
+            s_idx, s_off = locate(anchor["start"])
+            e_idx, e_off = locate(anchor["end"])
+            rs = OxmlElement("w:commentRangeStart")
+            rs.set(qn("w:id"), str(cid))
+            re_el = OxmlElement("w:commentRangeEnd")
+            re_el.set(qn("w:id"), str(cid))
+            ref_r = OxmlElement("w:r")
+            ref_el = OxmlElement("w:commentReference")
+            ref_el.set(qn("w:id"), str(cid))
+            ref_r.append(ref_el)
+            block_markers.setdefault(s_idx, []).append((s_off, 0, rs))
+            block_markers.setdefault(e_idx, []).append((e_off, 1, re_el))
+            block_markers.setdefault(e_idx, []).append((e_off, 2, ref_r))
+        elif emitted_paras:
+            ref_r = OxmlElement("w:r")
+            ref_el = OxmlElement("w:commentReference")
+            ref_el.set(qn("w:id"), str(cid))
+            ref_r.append(ref_el)
+            emitted_paras[0]._p.append(ref_r)
+        cid += 1
+
+    if cid == 0:
+        return
+    for b_idx, markers in block_markers.items():
+        if b_idx in emitted_paras:
+            _inject_comment_markers(emitted_paras[b_idx]._p, markers)
+    package = doc.part.package
+    cpart = Part(
+        PackURI("/word/comments.xml"),
+        CT.WML_COMMENTS,
+        etree.tostring(comments_root, encoding="UTF-8", xml_declaration=True),
+        package,
+    )
+    doc.part.relate_to(cpart, RT.COMMENTS)
+    ext_part = Part(
+        PackURI("/word/commentsExtended.xml"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml",
+        etree.tostring(ext_root, encoding="UTF-8", xml_declaration=True),
+        package,
+    )
+    doc.part.relate_to(
+        ext_part,
+        "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
+    )
+
+
+def write_docx(model, revisions=None, comments=None):
     validate(model)
     doc = Document()
     section = doc.sections[0]
@@ -1330,15 +1688,15 @@ def write_docx(model, revisions=None):
         style.paragraph_format.space_before = Pt(9)
         style.paragraph_format.space_after = Pt(6)
     paper = PaperWriter(doc, model, ALIGN)
+    spans = []
+    cursor = 0
+    for idx, blk in enumerate(model["blocks"]):
+        txt = "".join(r["t"] for r in blk["runs"])
+        spans.append((idx, cursor, cursor + len(txt)))
+        cursor += len(txt) + 1
     block_rev_map: dict[int, list] = {}
     if revisions:
         # Map flat text offsets of pending suggestions onto individual blocks.
-        spans = []
-        cursor = 0
-        for idx, blk in enumerate(model["blocks"]):
-            txt = "".join(r["t"] for r in blk["runs"])
-            spans.append((idx, cursor, cursor + len(txt)))
-            cursor += len(txt) + 1
         for rv in revisions:
             ch = rv.get("change")
             if not ch:
@@ -1363,6 +1721,7 @@ def write_docx(model, revisions=None):
                     )
                     break
     rev_counter = [0]
+    emitted_paras = {}
     table = None
     tr_el = None
     col_dxa = 2400
@@ -1441,6 +1800,9 @@ def write_docx(model, revisions=None):
         _write(p, block, num_id, block_rev_map.get(index), rev_counter, paper)
         if mark:
             paper.end(p, mark)
+        emitted_paras[index] = p
+    if comments:
+        _write_comments_parts(doc, emitted_paras, spans, comments)
     paper.finish()
     output = io.BytesIO()
     doc.save(output)

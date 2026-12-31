@@ -105,6 +105,8 @@ export function indexPaper(doc: PMNode, page: Layout) {
               : kind + ' ' + next(kind)
       const text = type === 'note' || type === 'endnote' ? value : number + ' ' + (parent?.textContent.trim() || '')
       targets.push({ kind, id, pos, text, number, level: 0 })
+    } else if (type === 'bookmark') {
+      targets.push({ kind: '书签', id, pos, text: value, number: value, level: 0 })
     }
   })
   return { targets, fields }
@@ -148,17 +150,27 @@ export function paintPaper(
     const target = byId.get(id)
     el.className = 'paper-field paper-' + kind
     el.dataset.pos = String(pos)
-    if (kind === 'toc') {
-      const headings = targets.filter((t) => t.level && t.level <= Number(id))
+    if (kind === 'toc' || kind === 'tof') {
+      const isTof = kind === 'tof'
+      const entries = isTof
+        ? targets.filter((t) => t.kind === id)
+        : targets.filter((t) => t.level && t.level <= Number(id))
       const title = document.createElement('strong')
-      title.textContent = '目录'
+      title.textContent = isTof ? id + '目录' : '目录'
       const actions = document.createElement('span')
       actions.className = 'toc-actions'
-      for (const [key, label] of [
-        ['tocUpdate', '更新目录'],
-        ['tocSettings', '目录设置'],
-        ['tocDelete', '删除目录'],
-      ]) {
+      const actionDefs = isTof
+        ? [
+            ['tocUpdate', '更新图表目录'],
+            ['tofSettings', '图表目录设置'],
+            ['tocDelete', '删除图表目录'],
+          ]
+        : [
+            ['tocUpdate', '更新目录'],
+            ['tocSettings', '目录设置'],
+            ['tocDelete', '删除目录'],
+          ]
+      for (const [key, label] of actionDefs) {
         const btn = document.createElement('button')
         btn.type = 'button'
         btn.textContent = label
@@ -166,28 +178,38 @@ export function paintPaper(
         if (view.editable) actions.append(btn)
       }
       el.replaceChildren(title, actions)
-      if (!headings.length)
+      if (!entries.length)
         el.append(
           document.createElement('br'),
-          '此文档没有任何标题。请在“开始 → 样式”中应用标题样式，再更新目录。',
+          isTof
+            ? `此文档暂无“${id}”题注。请在“引用 → 插入题注”添加题注后再更新。`
+            : '此文档没有任何标题。请在“开始 → 样式”中应用标题样式，再更新目录。',
         )
-      for (const h of headings) {
+      for (const h of entries) {
         const line = document.createElement('span')
         line.className = 'toc-entry'
-        line.style.paddingLeft = String((h.level - 1) * 16) + 'px'
+        if (!isTof) line.style.paddingLeft = String((h.level - 1) * 16) + 'px'
         line.textContent = h.text
+        const jumpPos = isTof ? h.pos : h.pos + 1
         if (links === '1') {
-          line.dataset.jump = String(h.pos + 1)
+          line.dataset.jump = String(jumpPos)
           line.tabIndex = 0
           line.setAttribute('role', 'link')
         }
         if (opt === '1') {
           const leader = document.createElement('i')
           leader.className = value
-          line.append(leader, number(h.pos + 1))
+          line.append(leader, number(jumpPos))
         }
         el.append(line)
       }
+      continue
+    }
+    if (kind === 'bookmark') {
+      el.textContent = '🔖 ' + value
+      el.title = '书签：' + value + '（点击管理或定位）'
+      el.dataset.bookmark = value
+      el.tabIndex = 0
       continue
     }
     if (kind === 'note' || kind === 'endnote') {

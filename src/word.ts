@@ -32,6 +32,7 @@ export const word = reactive({
   markup: 'full',
   trackScope: 'off',
   activeRevision: 0,
+  activeComment: 0,
   activeLink: '',
   painter: null as Styles | null,
   showMarks: false,

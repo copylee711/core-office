@@ -147,13 +147,16 @@ def mount(app, store, identity, allow_origin):
                                 raise ValueError("文档数据无效")
                             preview = None
                             raw_file = base64.b64decode(msg["data"], validate=True)
+                            ext_comments = []
                             (
                                 model,
                                 warnings,
                                 revised_model,
                                 ext_revs,
                             ) = await asyncio.to_thread(
-                                docx_io.read_docx_with_revisions, raw_file
+                                docx_io.read_docx_with_revisions,
+                                raw_file,
+                                ext_comments,
                             )
                             await asyncio.to_thread(refresh)
                             preview = (
@@ -164,6 +167,7 @@ def mount(app, store, identity, allow_origin):
                                 (word.encode(revised_model), ext_revs)
                                 if revised_model and ext_revs
                                 else None,
+                                ext_comments or None,
                             )
                             await ws.send_json(
                                 {
@@ -171,6 +175,7 @@ def mount(app, store, identity, allow_origin):
                                     "model": model,
                                     "warnings": warnings,
                                     "revisions": len(ext_revs),
+                                    "comments": len(ext_comments),
                                     "hash": hashlib.sha256(raw_file).hexdigest(),
                                     "base": snap["state"]["rev"].get("body", 0),
                                     "epoch": snap["state"]["epoch"],
@@ -187,9 +192,18 @@ def mount(app, store, identity, allow_origin):
                             data = await asyncio.to_thread(
                                 store.original, doc, authorized, s
                             )
-                            original = data is not None
+                            body_rev = s["rev"].get("body", 0)
+                            visible_comments = [
+                                t
+                                for t in s.get("threads", {}).values()
+                                if t.get("target") == "body"
+                                and t.get("stamp", 0) >= peer.actor.since
+                            ]
+                            has_collab_comments = await asyncio.to_thread(
+                                store.has_comment_changes, doc, body_rev
+                            )
+                            original = data is not None and not has_collab_comments
                             if not original:
-                                body_rev = s["rev"].get("body", 0)
                                 pending_revs = [
                                     p
                                     for p in s.get("suggestions", {}).values()
@@ -202,6 +216,7 @@ def mount(app, store, identity, allow_origin):
                                     docx_io.write_docx,
                                     model,
                                     pending_revs or None,
+                                    visible_comments or None,
                                 )
                             command = Command(
                                 kind="export",

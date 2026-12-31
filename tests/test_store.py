@@ -362,3 +362,116 @@ def test_excel_cf_and_ppt_shape_rot_validation(tmp_path):
                 [{"id": "s2", "kind": "rect", "x": 10, "y": 10, "w": 120, "h": 60, "fill": "#446995", "text": "", "rot": 999}]
             ),
         )
+
+
+def test_comment_delete_permissions_and_docx_import_comments(book):
+    import hashlib
+    import time
+
+    from office import docx_io
+    from office import word as word_mod
+    from office.store import Actor
+
+    op(book, value="第一段测试批注删除与导入。")
+    body_rev = read(book)["state"]["rev"]["body"]
+
+    c1 = op(
+        book,
+        kind="comment",
+        value="需要修改第一句",
+        base=body_rev,
+        start=0,
+        end=3,
+    )
+    c2 = op(
+        book,
+        kind="comment",
+        value="已确认无误",
+        base=body_rev,
+        start=3,
+        end=7,
+    )
+    op(book, kind="resolve", ref=c2)
+
+    # Readonly viewer cannot delete comments.
+    with pytest.raises(Problem):
+        op(book, "view", kind="delete_comment", ref=c1)
+
+    # Newly joined member (since > comment stamp) cannot delete pre-join comments.
+    late = Actor("late", "新人", "edit", since=time.time() + 60)
+    with pytest.raises(Problem):
+        book.apply(
+            "docx",
+            lambda *_: late,
+            Command(op=uuid.uuid4().hex, kind="delete_comment", ref=c1),
+        )
+
+    # Editor deletes resolved comment c2; audit event recorded and hash chain verifies.
+    op(book, "edit", kind="delete_comment", ref=c2)
+    snap = read(book)
+    assert str(c2) not in snap["state"]["threads"]
+    assert str(c1) in snap["state"]["threads"]
+    assert any(
+        ev["kind"] == "delete_comment" and ev["ref"] == c2 for ev in snap["events"]
+    )
+    assert book.has_comment_changes("docx", body_rev) is True
+    book.verify("docx")
+
+    # Import DOCX carrying native word/comments.xml creates __external__ threads.
+    src_model = {
+        "page": word_mod.PAGE.copy(),
+        "blocks": [{"runs": [{"t": "外部导入文档正文段落"}]}],
+    }
+    raw_docx = docx_io.write_docx(
+        src_model,
+        comments=[
+            {
+                "name": "外部审稿人",
+                "text": "请核对导入段落",
+                "anchor": {"start": 0, "end": 4, "quote": "外部导入"},
+                "resolved": False,
+                "replies": [{"name": "作者", "text": "收到"}],
+            }
+        ],
+    )
+    ext_comments = []
+    parsed_model, warnings, _, _ = docx_io.read_docx_with_revisions(
+        raw_docx, ext_comments
+    )
+    assert len(ext_comments) == 1
+    assert any("外部批注" in w for w in warnings)
+    sha = hashlib.sha256(raw_docx).hexdigest()
+    cur_snap = read(book)["state"]
+    preview = (
+        cur_snap["epoch"],
+        cur_snap["rev"].get("body", 0),
+        word_mod.encode(parsed_model),
+        raw_docx,
+        None,
+        ext_comments,
+    )
+    book.apply(
+        "docx",
+        lambda *_: actors["owner"],
+        Command(
+            op=uuid.uuid4().hex,
+            kind="set",
+            target="body",
+            value=word_mod.text_of(parsed_model),
+            rich=word_mod.encode(parsed_model),
+            source=f"sample.docx · {sha}",
+            base=cur_snap["rev"].get("body", 0),
+            epoch=cur_snap["epoch"],
+        ),
+        preview=preview,
+    )
+    after = read(book)
+    ext_threads = [
+        t for t in after["state"]["threads"].values() if t["actor"] == "__external__"
+    ]
+    assert len(ext_threads) == 1
+    assert ext_threads[0]["text"] == "请核对导入段落"
+    assert ext_threads[0]["anchor"]["quote"] == "外部导入"
+    assert ext_threads[0]["replies"] == [{"name": "作者", "text": "收到"}]
+    assert book.has_comment_changes("docx", after["state"]["rev"]["body"]) is False
+    book.verify("docx")

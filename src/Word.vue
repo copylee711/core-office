@@ -348,7 +348,15 @@ function showPageNum(n: number, edge: 'top' | 'bottom') {
   if (n === 1 && p.diffFirst === '1') return false
   return true
 }
-const preview = ref<{ model: WordModel; warnings: string[]; base: number; epoch: number; hash: string }>()
+const preview = ref<{
+  model: WordModel
+  warnings: string[]
+  base: number
+  epoch: number
+  hash: string
+  revisions?: number
+  comments?: number
+}>()
 let filename = ''
 
 function findMatchRanges(text: string, query: string, caseSensitive: boolean, wholeWord: boolean) {
@@ -447,10 +455,18 @@ function cursorDecorations(s: EditorState) {
     const bodyStr = get('body')
     const cpToUtf16 = (n: number) => [...bodyStr].slice(0, n).join('').length
     for (const t of Object.values(threads)) {
-      if (t.resolved || !t.anchor || t.anchor.lost) continue
+      if (!t.anchor || t.anchor.lost) continue
+      const isActive = word.activeComment === t.seq
+      if (t.resolved && !isActive) continue
       const p1 = map.pos(cpToUtf16(t.anchor.start)),
         p2 = map.pos(cpToUtf16(t.anchor.end))
-      if (p2 > p1) out.push(Decoration.inline(p1, p2, { class: 'comment-anchor' }))
+      if (p2 > p1)
+        out.push(
+          Decoration.inline(p1, p2, {
+            class: isActive ? 'comment-anchor comment-anchor-active' : 'comment-anchor',
+            'data-comment-seq': String(t.seq),
+          }),
+        )
     }
   }
   // Ephemeral inline revision decorations (never written to doc, word count, export, or history).
@@ -550,7 +566,7 @@ function closePaper(){
 function paperAction(action:string,pos=-1){
  const s=view.state
  if(action==='tocUpdate'){layout();return}
- if(action==='note'||action==='endnote'){openPaper(action,pos);return}
+ if(action==='note'||action==='endnote'||action==='bookmark'){openPaper(action,pos);return}
  if(readonly.value)return
  if(action==='tocDelete'){
   const $at=s.doc.resolve(pos)
@@ -558,7 +574,7 @@ function paperAction(action:string,pos=-1){
   view.dispatch(tr.setMeta('immediate',true))
   return
  }
- openPaper(action==='tocSettings'?'toc':action,pos)
+ openPaper(action==='tocSettings'?'toc':action==='tofSettings'?'tof':action,pos)
 }
 function commitPaper(values:string[],remove=false){
  const session=paperSession.value
@@ -574,9 +590,24 @@ function commitPaper(values:string[],remove=false){
   decorate();refreshOutline();saveLocal(true);layout()
   closePaper();return
  }
+ if(kind==='bookmark'){
+  if(values[0]==='bookmarkDelete'){
+   const bpos=Number(values[1])
+   if(bpos>=0&&bpos<s.doc.content.size&&s.doc.nodeAt(bpos)?.type.name==='paper'){
+    tr.delete(bpos,bpos+1)
+    view.dispatch(tr.setMeta('immediate',true))
+   }
+   closePaper();return
+  }
+  const name=values[1]
+  if(!name)return
+  tr.insert(s.selection.from,atom(['bookmark',identity(),name]))
+  view.dispatch(tr.setMeta('immediate',true).scrollIntoView())
+  closePaper();return
+ }
  if(remove){
   if(pos<0)return
-  if(kind==='toc'){paperAction('tocDelete',pos);closePaper();return}
+  if(kind==='toc'||kind==='tof'){paperAction('tocDelete',pos);closePaper();return}
   tr.delete(pos,pos+1)
  }else if(kind==='caption'){
   const [label,title,above]=values
@@ -604,7 +635,7 @@ function commitPaper(values:string[],remove=false){
    values[1]=target.id
   }
   if(pos>=0)tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify(values)})
-  else if(kind==='toc')tr.insert(s.selection.$from.before(1),schema.nodes.paragraph.create(null,atom(values)))
+  else if(kind==='toc'||kind==='tof')tr.insert(s.selection.$from.before(1),schema.nodes.paragraph.create(null,atom(values)))
   else tr.insert(s.selection.to,atom(values))
  }
  view.dispatch(tr.setMeta('immediate',true).scrollIntoView())
@@ -622,6 +653,7 @@ function handlePaperClick(e:MouseEvent){
  else if(jump!==undefined&&!e.altKey)gotoPaper(Number(jump))
  else if(el.classList.contains('paper-note'))paperAction('note',pos)
  else if(el.classList.contains('paper-endnote'))paperAction('endnote',pos)
+ else if(el.classList.contains('paper-bookmark'))paperAction('bookmark',pos)
  else if(el.classList.contains('paper-ref'))paperAction('ref',pos)
 }
 function reserveNotes(notes:PageNote[]){
@@ -2436,9 +2468,45 @@ function applyTool(key:string,value:string) {
 function readable(r:Styles){
   if(r.math) return linearMath(r.math)
   if(r.cite){const [name,,year]=JSON.parse(r.cite);return '（'+name+'，'+year+'）'}
+  if(r.paper){
+    try{const d=JSON.parse(r.paper);if(d[0]==='bookmark')return ''}catch{}
+  }
   return r.t
 }
+function focusComment(seq: number) {
+  const t = state.value.threads?.[String(seq)]
+  if (!t || !view || view.isDestroyed) return
+  word.activeComment = t.seq
+  panel.value = '讨论'
+  if (t.anchor && !t.anchor.lost) {
+    const bodyStr = get('body')
+    const cpToUtf16 = (n: number) => [...bodyStr].slice(0, n).join('').length
+    select(cpToUtf16(t.anchor.start), cpToUtf16(t.anchor.end))
+  }
+  decorate()
+}
+function navigateComment(dir: 1 | -1) {
+  if (actor.value.role === 'view') return
+  const list = Object.values(state.value.threads || {})
+    .filter((t) => t.target === 'body')
+    .sort((a, b) => (a.anchor?.start ?? Number.MAX_SAFE_INTEGER) - (b.anchor?.start ?? Number.MAX_SAFE_INTEGER) || a.seq - b.seq)
+  if (!list.length) {
+    error.value = '当前没有批注'
+    return
+  }
+  const idx = list.findIndex((e) => e.seq === word.activeComment)
+  const item =
+    list[idx < 0 ? (dir > 0 ? 0 : list.length - 1) : (idx + dir + list.length) % list.length]
+  focusComment(item.seq)
+}
 async function run(k: string, v = '') {
+  if (k === 'commentPrev') return navigateComment(-1)
+  if (k === 'commentNext') return navigateComment(1)
+  if (k === 'commentFocus') return focusComment(Number(v))
+  if (k === 'bookmark') {
+    openPaper('bookmark')
+    return
+  }
   if (k === 'revPrev') return navigateRevision(-1)
   if (k === 'revNext') return navigateRevision(1)
   if (k === 'revFocus') return focusRevision(Number(v))
@@ -3018,6 +3086,15 @@ async function run(k: string, v = '') {
     view.focus()
     return
   }
+  if (k === 'tof') {
+    const s = view.state
+    if (s.selection.$from.depth !== 1) {
+      error.value = '请在表格外插入图表目录'
+      return
+    }
+    openPaper('tof')
+    return
+  }
   if(k==='modifyStyle'){openPaper('style',-1,v||(/^h[1-6]$/.test(word.attrs.style)?word.attrs.style:'h1'));return}
   if(k==='crossRef'||k==='caption'){openPaper(k==='crossRef'?'ref':'caption');return}
   if(k==='updateFields'){refreshOutline();layout();return}
@@ -3294,7 +3371,12 @@ function openContextMenu(e: MouseEvent) {
       item('更新目录','tocUpdate')
       item('目录设置…','tocSettings',true)
       item('删除目录','tocDelete',true)
-    }else if(field.classList.contains('paper-note'))item(readonly.value?'查看脚注':'编辑脚注…','note')
+    }else if(field.classList.contains('paper-tof')){
+      item('更新图表目录','tocUpdate')
+      item('图表目录设置…','tofSettings',true)
+      item('删除图表目录','tocDelete',true)
+    }else if(field.classList.contains('paper-bookmark'))item('管理书签…','bookmark')
+    else if(field.classList.contains('paper-note'))item(readonly.value?'查看脚注':'编辑脚注…','note')
     else if(field.classList.contains('paper-endnote'))item(readonly.value?'查看尾注':'编辑尾注…','endnote')
     else{
       item('更新域','tocUpdate')
@@ -3734,6 +3816,12 @@ onMounted(() => {
         return false
       },
       mouseup: (_, event) => {
+        const cmtEl = (event.target as HTMLElement | null)?.closest?.('[data-comment-seq]') as HTMLElement | null
+        if (cmtEl?.dataset.commentSeq && actor.value.role !== 'view') {
+          word.activeComment = Number(cmtEl.dataset.commentSeq)
+          panel.value = '讨论'
+          decorate()
+        }
         const revEl = (event.target as HTMLElement | null)?.closest?.('[data-rev-seq]') as HTMLElement | null
         if (revEl?.dataset.revSeq) {
           word.activeRevision = Number(revEl.dataset.revSeq)
@@ -3763,10 +3851,17 @@ onMounted(() => {
       if(tr.docChanged&&paperSession.value)paperStale.value=true
       if(tr.docChanged){
         const seen=new Set<string>()
+        const seenBmNames=new Set<string>()
+        const dupBmPos:number[]=[]
         tr.doc.descendants((n,pos)=>{
           if(n.type.name==='paper'){
             const data=JSON.parse(n.attrs.paper)
-            if(data[0]==='note'||data[0]==='endnote'||data[0]==='caption'){
+            if(data[0]==='note'||data[0]==='endnote'||data[0]==='caption'||data[0]==='bookmark'){
+              if(data[0]==='bookmark'){
+                const bmKey=String(data[2]||'').toLowerCase()
+                if(seenBmNames.has(bmKey)){dupBmPos.push(pos);return}
+                seenBmNames.add(bmKey)
+              }
               if(seen.has(data[1])){
                 data[1]=identity()
                 tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify(data)})
@@ -3779,6 +3874,7 @@ onMounted(() => {
             seen.add(n.attrs.anchor)
           }
         })
+        for(let i=dupBmPos.length-1;i>=0;i--)tr.delete(dupBmPos[i],dupBmPos[i]+1)
       }
       if (insertTool.value && (tr.docChanged || !tr.selection.eq(view.state.selection))) toolStale.value=true
       const next = view.state.apply(tr)
@@ -3822,6 +3918,7 @@ watch(
     word.search.activeIndex,
     word.markup,
     word.activeRevision,
+    word.activeComment,
     word.workspaceWidth,
     state.value.threads,
     state.value.suggestions,
@@ -3891,8 +3988,27 @@ onBeforeUnmount(() => {
     @click.self="view.focus()"
     @contextmenu.prevent="openContextMenu"
   >
-    <PaperTools v-if="paperSession" :key="paperSession.pos + ':' + paperSession.kind" :kind="paperSession.kind" :initial="paperSession.initial"
-      :targets="paperSession.targets" :stale="paperStale" @close="closePaper" @save="commitPaper" @remove="commitPaper([],true)" @navigate="p=>openPaper(paperSession?.kind === 'endnote' ? 'endnote' : 'note',p)"/>
+    <PaperTools
+      v-if="paperSession"
+      :key="paperSession.pos + ':' + paperSession.kind"
+      :kind="paperSession.kind"
+      :initial="paperSession.initial"
+      :targets="paperSession.targets"
+      :stale="paperStale"
+      @close="closePaper"
+      @save="commitPaper"
+      @remove="commitPaper([], true)"
+      @navigate="
+        (p) => {
+          if (paperSession?.kind === 'bookmark') {
+            gotoPaper(p)
+            closePaper()
+          } else {
+            openPaper(paperSession?.kind === 'endnote' ? 'endnote' : 'note', p)
+          }
+        }
+      "
+    />
     <ParagraphDialog
       v-if="paragraphDraft"
       :initial="paragraphDraft"
@@ -4134,7 +4250,13 @@ onBeforeUnmount(() => {
       <section class="import-dialog" role="dialog" aria-label="导入 DOCX">
         <h2>导入 DOCX</h2>
         <b>{{ filename }}</b>
-        <p>{{ preview.model.blocks.length }} 个段落或单元格 · {{ plain(preview.model).length }} 字符</p>
+        <p>
+          {{ preview.model.blocks.length }} 个段落或单元格 · {{ plain(preview.model).length }} 字符<template
+            v-if="preview.comments"
+          >
+            · {{ preview.comments }} 条批注</template
+          >
+        </p>
         <blockquote>{{ plain(preview.model).slice(0, 220) }}</blockquote>
         <p>
           将{{
