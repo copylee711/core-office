@@ -2,7 +2,7 @@
 
 为 Copy Lee 团队空间设计的独立 Web Office 项目。目标是用中文桌面 Office 的交互方式协作编辑 DOCX、XLSX、PPTX，在线阅读和批注 PDF。
 
-**开发预览 · AGPL-3.0-only**。中文文字、电子表格、演示草稿共用一个实时协作服务。工作区沿用熟悉的 Office 扩展名来标识类型，保存的是内部数据模型。Word 支持 DOCX 导入预览与导出。电子表格和演示仍使用内部模型。PDF、Rust/WASM 格式引擎及模型调用均在规划中。
+**开发预览 · AGPL-3.0-only**。中文文字、电子表格、演示草稿共用一个实时协作服务。工作区沿用熟悉的 Office 扩展名来标识类型，保存的是内部数据模型。Word 支持 DOCX 导入预览与导出。个人云盘和团队文件支持 DOCX、XLSX、PPTX 的有限导入与另存。AI 助手使用主站账户 Bot。PDF 与 Rust/WASM 格式引擎仍在规划中。
 
 [Word、Excel、PowerPoint 功能树与界面对照工作流](docs/09-office-workflow.md) 说明如何采集、排期、开发和验收。
 
@@ -54,11 +54,17 @@ npm run accept
 
 浏览器验收默认使用本机 Chrome，可通过 BROWSER_CHANNEL 指定已安装的 Playwright 通道。脚本在临时库里启动独立服务并输出截图到 output/playwright。构建生成 /office-static/core-office-source.zip 和第三方许可说明，正式发布还需核对宿主集成的对应源码范围。
 
-## 主站试接
+## 主站账户和云盘
+
+在个人云盘或团队文件中点文件名，打开本人编辑副本。单文件上限 6 MB，工作簿限 12 张表、100 行、26 列，演示限 100 页。表格仅保留内容和部分公式，演示以文字和备注为主。点击标题栏“云盘副本”可另存到原目录，保留原件。相同账户和路径重开同一版本时恢复副本，连续 30 天未打开的副本会在后续打开操作中清理。只读用户不能编辑或另存。团队共编从团队空间的 Office 协作草稿进入，私有副本不会自动加入团队列表。
+
+账户助手的密钥、费用来源和记忆在主站“我的 Bot”中设置。编辑器仅预览和发送本次材料。详见 [账户 Bot](docs/06-agents.md)。
+
+## 主站接入
 
 相邻 homepage 仓库提供可选入口。默认关闭。在隔离测试环境将 core-office 根目录加入后端 PYTHONPATH，准备好 dist 和主站迁移后的 SQLite 数据库，再设置 COPYLEE_CORE_OFFICE=true。主站在其应用工厂挂载 office.web.install_homepage，团队页展示独立草稿列表。真实用户来自 Cookie，创建操作校验主站 CSRF，WebSocket 校验允许来源和团队角色。演示身份参数在此无效。
 
-联调脚本 integration/test_homepage.py 使用主站测试库和测试账号。在 homepage/backend 下使用该仓库虚拟环境，将 core-office、homepage/backend 及其 tests 目录加入 PYTHONPATH，再运行 python -m pytest ../../core-office/integration/test_homepage.py。生产反向代理仍需为 /office/* 和 /office-static/* 配置路由，不能落回主站 SPA。当前开关仅供开发验收。
+联调脚本 integration/test_homepage.py 使用主站测试库和测试账号。在 homepage/backend 下使用该仓库虚拟环境，将 core-office、homepage/backend 及其 tests 目录加入 PYTHONPATH，再运行 python -m pytest ../../core-office/integration/test_homepage.py。生产反向代理仍需为 /office/* 和 /office-static/* 配置路由，不能落回主站 SPA。生产站点采用单进程和独立的 Office 依赖目录。
 
 ## 协作与留痕优先
 

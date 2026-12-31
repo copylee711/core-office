@@ -4319,6 +4319,20 @@ onMounted(() => {
   pageObserver.observe(root.value!)
   document.addEventListener('pointerdown', outsideMini, true)
   window.addEventListener('resize', hideMini)
+  word.suggestSelection = (start,end,text) => {
+    if(readonly.value || !view || view.isDestroyed || start>=end || !text) return false
+    const s=view.state
+    const body=plain(toModel(s.doc,word.layout))
+    if(body!==get('body'))return false
+    const map=offsets(s.doc)
+    const chars=[...body]
+    const from=map.pos(chars.slice(0,start).join('').length)
+    const to=map.pos(chars.slice(0,end).join('').length)
+    if(!s.doc.resolve(from).sameParent(s.doc.resolve(to))) return false
+    const next=toModel(s.tr.insertText(text,from,to).doc,word.layout)
+    send('suggest',{target:'body',base:state.value.rev.body||0,value:plain(next),rich:encodeModel(next)})
+    return true
+  }
   word.run = run
   word.select = select
   word.replace = replaceText

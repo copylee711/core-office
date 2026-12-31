@@ -59,6 +59,7 @@ export const word = reactive({
     activeIndex: 0,
     total: 0,
   },
+  suggestSelection: (_start:number,_end:number,_text:string):boolean => false,
   run: (_key: string, _value = '') => {},
   select: (_from: number, _to: number) => {},
   replace: (_find: string, _replacement: string, _all = false): number => 0,

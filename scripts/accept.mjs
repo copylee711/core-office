@@ -315,7 +315,7 @@ try {
   await a.reload()
   await value(a, doc, '设备预算 3710（含税）')
   await a.getByTitle('AI 助手', { exact: true }).click()
-  await a.getByText('AI 协作 · 尚未接入').waitFor()
+  await a.getByText('管理账户 Bot ↗').waitFor()
   console.log('PASS docx: viewer, comments, suggestion attribution, persistence, assistant')
   await a.getByTitle('AI 助手', { exact: true }).click()
   await a.locator(doc).evaluate((el) => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountAssistant from "./AccountAssistant.vue"
 import CloudDraft from "./CloudDraft.vue"
 import {positions as numberPositions} from "./pageNumbers"
 import { computed, nextTick, ref, watch, onMounted, onBeforeUnmount } from 'vue'
@@ -3880,14 +3881,7 @@ const rightRailButtons = computed(() =>
             <button @click="openSearch">查找和替换</button>
           </div>
         </section>
-        <section v-else-if="panel === 'AI 助手'">
-          <h3>AI 协作 · 尚未接入</h3>
-          <p>计划支持个人模型和团队统一服务。当前未读取密钥，也不会发送任何文档内容。</p>
-          <article>
-            作用范围 · {{ position(target) }}<br />修改方式 · 生成修订建议<br />生效条件 · 人工采纳
-          </article>
-          <button disabled>基于选区提出建议</button>
-        </section>
+        <AccountAssistant v-else-if="panel === 'AI 助手'" :cells="selectedCells" :slide="slide" />
         <section v-else>
           <h3>Core Office</h3>
           <p>团队草稿 · r{{ state.content }} · {{ saved }}</p>
