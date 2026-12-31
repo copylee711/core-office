@@ -1,0 +1,176 @@
+key	tab	group	role	label	popup	disabled
+Home-01	开始	UndoRedo	BUTTON	撤消		false
+Home-02	开始	UndoRedo	BUTTON	撤消 显示更多选项	true	false
+Home-03	开始		BUTTON	剪贴板	true	false
+Home-04	开始		BUTTON	格式刷		false
+Home-05	开始		combobox	字体名称		false
+Home-06	开始		BUTTON			false
+Home-07	开始		combobox	字号		false
+Home-08	开始		BUTTON	字号		false
+Home-09	开始		BUTTON	增加字号		false
+Home-10	开始		BUTTON	缩小字号		false
+Home-11	开始		BUTTON	加粗		false
+Home-12	开始		BUTTON	倾斜		false
+Home-13	开始		BUTTON	下划线		false
+Home-14	开始		BUTTON	删除线		false
+Home-15	开始		BUTTON	更改大小写	true	false
+Home-16	开始	Highlighter	BUTTON	文本高亮颜色 黄色		false
+Home-17	开始	Highlighter	BUTTON	文本高亮颜色 黄色 显示更多选项	true	false
+Home-18	开始	FontColor	BUTTON	字体颜色 红色		false
+Home-19	开始	FontColor	BUTTON	字体颜色 红色 显示更多选项	true	false
+Home-20	开始	BulletLibrary	BUTTON	项目符号		false
+Home-21	开始	BulletLibrary	BUTTON	项目符号 显示更多选项	true	false
+Home-22	开始	NumberingLibrary	BUTTON	编号		false
+Home-23	开始	NumberingLibrary	BUTTON	编号 显示更多选项	true	false
+Home-24	开始		BUTTON	清单		false
+Home-25	开始		BUTTON	减少缩进量		false
+Home-26	开始		BUTTON	增加缩进量		false
+Home-27	开始		BUTTON	文本对齐	true	false
+Home-28	开始	ParagraphBorders	BUTTON	边框选项		false
+Home-29	开始	ParagraphBorders	BUTTON	边框选项 显示更多选项	true	false
+Home-30	开始	ParagraphShading	BUTTON	段落阴影		false
+Home-31	开始	ParagraphShading	BUTTON	段落阴影 显示更多选项	true	false
+Home-32	开始		BUTTON	行距	true	false
+Home-33	开始		BUTTON	段落选项		false
+Home-34	开始		BUTTON	样式	true	false
+Home-35	开始		radio	普通		false
+Home-36	开始		radio	无间隔		false
+Home-37	开始		radio	标题 1		false
+Home-38	开始		BUTTON	标题和其他样式	true	false
+Home-39	开始	Editing	BUTTON	查找		false
+Home-40	开始	Editing	BUTTON	查找 显示更多选项	true	false
+Home-41	开始	DictationTranscriptionSplit	BUTTON	听写		false
+Home-42	开始	DictationTranscriptionSplit	BUTTON	听写 显示更多选项	true	false
+Home-43	开始		BUTTON	编辑器		false
+Home-44	开始		BUTTON	加载项	true	false
+Home-45	开始		BUTTON	ChatGPT		false
+Home-46	开始		BUTTON	Claude		false
+Home-47	开始		BUTTON	更多选项	true	false
+Home-48	开始		BUTTON	功能区显示选项	true	false
+Insert-01	插入		BUTTON	分页符		true
+Insert-02	插入		BUTTON	表格	true	false
+Insert-03	插入		BUTTON	图片	true	false
+Insert-04	插入		BUTTON	绘图		false
+Insert-05	插入	LinkGroup	BUTTON	链接		false
+Insert-06	插入	LinkGroup	BUTTON	链接 显示更多选项	true	false
+Insert-07	插入		BUTTON	目录		false
+Insert-08	插入		BUTTON	书签	true	false
+Insert-09	插入		BUTTON	联机视频		true
+Insert-10	插入		BUTTON	新建批注		false
+Insert-11	插入		BUTTON	页眉和页脚		false
+Insert-12	插入		BUTTON	页码	true	true
+Insert-13	插入		BUTTON	公式		false
+Insert-14	插入		BUTTON	符号	true	false
+Insert-15	插入		BUTTON	表情符号	true	false
+Insert-16	插入		BUTTON	更多选项	true	false
+Insert-17	插入		BUTTON	功能区显示选项	true	false
+Layout-01	布局		BUTTON	页边距	true	false
+Layout-02	布局		BUTTON	方向	true	false
+Layout-03	布局		BUTTON	大小	true	false
+Layout-04	布局		BUTTON	列	true	false
+Layout-05	布局		BUTTON	分隔符	true	true
+Layout-06	布局		BUTTON	行号	true	false
+Layout-07	布局		spinbutton			false
+Layout-08	布局		BUTTON	更多		false
+Layout-09	布局		BUTTON	更少		false
+Layout-10	布局		spinbutton			false
+Layout-11	布局		BUTTON	更多		false
+Layout-12	布局		BUTTON	更少		false
+Layout-13	布局		spinbutton			false
+Layout-14	布局		BUTTON	更多		false
+Layout-15	布局		BUTTON	更少		false
+Layout-16	布局		spinbutton			false
+Layout-17	布局		BUTTON	更多		false
+Layout-18	布局		BUTTON	更少		false
+Layout-19	布局		BUTTON	页面边框	true	true
+Layout-20	布局		BUTTON	页面颜色	true	false
+Layout-21	布局		BUTTON	更多选项	true	false
+Layout-22	布局		BUTTON	功能区显示选项	true	false
+References-01	引用		BUTTON	目录	true	false
+References-02	引用		BUTTON	插入脚注		false
+References-03	引用		BUTTON	插入尾注		false
+References-04	引用		BUTTON	引文	true	false
+References-05	引用		BUTTON	更多选项	true	false
+References-06	引用		BUTTON	功能区显示选项	true	false
+Review-01	审阅	EditorProofing	BUTTON	编辑器		false
+Review-02	审阅	EditorProofing	BUTTON	编辑器 显示更多选项	true	false
+Review-03	审阅	HandleSpellingGrammar	BUTTON	拼写和语法		false
+Review-04	审阅	HandleSpellingGrammar	BUTTON	拼写和语法 显示更多选项	true	false
+Review-05	审阅	WordCountSplitButton	BUTTON	字数统计		false
+Review-06	审阅	WordCountSplitButton	BUTTON	字数统计 显示更多选项	true	false
+Review-07	审阅		BUTTON	检查辅助功能		false
+Review-08	审阅		BUTTON	全部标记为已读		true
+Review-09	审阅	ModernTranslatorSplitButton	BUTTON	翻译		false
+Review-10	审阅	ModernTranslatorSplitButton	BUTTON	翻译 显示更多选项	true	false
+Review-11	审阅		BUTTON	新建批注		false
+Review-12	审阅	DeleteCommentSplitButton	BUTTON	删除		true
+Review-13	审阅	DeleteCommentSplitButton	BUTTON	删除 显示更多选项	true	true
+Review-14	审阅		BUTTON	上一条批注		true
+Review-15	审阅		BUTTON	下一条批注		true
+Review-16	审阅		BUTTON	显示批注		false
+Review-17	审阅		BUTTON	筛选器	true	true
+Review-18	审阅		BUTTON	标记视图	true	false
+Review-19	审阅		BUTTON	跟踪修订	true	false
+Review-20	审阅	AcceptChangeSplitButton	BUTTON	接受		false
+Review-21	审阅	AcceptChangeSplitButton	BUTTON	接受 显示更多选项	true	false
+Review-22	审阅	RejectChangeSplitButton	BUTTON	拒绝		false
+Review-23	审阅	RejectChangeSplitButton	BUTTON	拒绝 显示更多选项	true	false
+Review-24	审阅		BUTTON	上一条		false
+Review-25	审阅		BUTTON	下一条		false
+Review-26	审阅		BUTTON	更多选项	true	false
+Review-27	审阅		BUTTON	功能区显示选项	true	false
+View-01	视图		BUTTON	单独的页面		false
+View-02	视图		BUTTON	阅读视图		false
+View-03	视图		BUTTON	沉浸式阅读器		false
+View-04	视图		combobox			false
+View-05	视图		BUTTON			false
+View-06	视图		BUTTON	缩放至 100%		false
+View-07	视图		BUTTON	标尺		false
+View-08	视图		BUTTON	查看导航窗格		false
+View-09	视图		BUTTON	页眉和页脚		false
+View-10	视图		BUTTON	脚注		true
+View-11	视图		BUTTON	尾注		true
+View-12	视图		BUTTON	深色模式		false
+View-13	视图		BUTTON	更多选项	true	false
+View-14	视图		BUTTON	功能区显示选项	true	false
+Help-01	帮助		BUTTON	帮助		false
+Help-02	帮助		BUTTON	联系支持人员		false
+Help-03	帮助		BUTTON	反馈		false
+Help-04	帮助		BUTTON	辅助功能		false
+Help-05	帮助		BUTTON	新增功能		false
+Help-06	帮助		BUTTON	更多选项	true	false
+Help-07	帮助		BUTTON	功能区显示选项	true	false
+Table-01	表格		BUTTON	表格样式	true	false
+Table-02	表格		radio	网格型浅色		false
+Table-03	表格		radio	无格式表格 1		false
+Table-04	表格		radio	无格式表格 2		false
+Table-05	表格		radio	无格式表格 3		false
+Table-06	表格		radio	无格式表格 4		false
+Table-07	表格		radio	无格式表格 5		false
+Table-08	表格		radio	网格型		false
+Table-09	表格		BUTTON	更多表格样式	true	false
+Table-10	表格		BUTTON	表格颜色	true	false
+Table-11	表格		BUTTON	样式选项	true	false
+Table-12	表格		BUTTON	边框	true	false
+Table-13	表格	CellShading	BUTTON	单元格底纹 深蓝色，文本 2，淡色 90%		false
+Table-14	表格	CellShading	BUTTON	单元格底纹 深蓝色，文本 2，淡色 90% 显示更多选项	true	false
+Table-15	表格		BUTTON	选择	true	false
+Table-16	表格		BUTTON	删除	true	false
+Table-17	表格		BUTTON	插入	true	false
+Table-18	表格		BUTTON	合并		true
+Table-19	表格		BUTTON	拆分		false
+Table-20	表格		spinbutton			false
+Table-21	表格		BUTTON	更多		false
+Table-22	表格		BUTTON	更少		false
+Table-23	表格		spinbutton			false
+Table-24	表格		BUTTON	更多		false
+Table-25	表格		BUTTON	更少		false
+Table-26	表格		BUTTON	分散对齐	true	false
+Table-27	表格		BUTTON	对齐	true	false
+Table-28	表格	Sort	BUTTON	排序		false
+Table-29	表格	Sort	BUTTON	排序 显示更多选项	true	false
+Table-30	表格		BUTTON	固定行		false
+Table-31	表格		BUTTON	取消固定行		true
+Table-32	表格		BUTTON	编辑表格替换文字		false
+Table-33	表格		BUTTON	更多选项	true	false
+Table-34	表格		BUTTON	功能区显示选项	true	false

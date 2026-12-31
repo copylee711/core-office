@@ -4,6 +4,10 @@
 
 **开发预览 · AGPL-3.0-only**。中文文字、电子表格、演示草稿共用一个实时协作服务。工作区沿用熟悉的 Office 扩展名来标识类型，保存的是内部数据模型。还不能直接导入或写出原生 Office 文件。PDF、Rust/WASM 格式引擎及模型调用均在规划中。
 
+[Word、Excel、PowerPoint 功能树与界面对照工作流](docs/09-office-workflow.md) 说明如何采集、排期、开发和验收。
+
+接力开发先看 [Word 功能树与调研方法](docs/08-word-tree.md) 和 [Core 逐项清单](docs/word-tree/core.md)。[前期实测与样例](docs/07-word-handoff.md) 保留操作路径和历史基线。
+
 ## 本地运行
 
 需要 Node.js 22.12+、npm、uv、Python 3.12–3.14。先构建再启动。前端改动后重新构建并刷新；Python 改动需重启。

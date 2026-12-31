@@ -1,0 +1,86 @@
+# 08 · Word 功能树和差距记录
+
+2026-12-31 · 交给后续开发者。以中文 Word 网页版为交互参照，桌面 Word 用于发现深层功能，Writer 用于补充分类。优先保证真实编辑、协作、重载和导出。本文没有重新操作线上文档。
+
+**从 [Core 功能树](word-tree/core.md) 选一项**，按编号查 [截图索引](word-tree/screens.tsv) 和 [此前实测](07-word-handoff.md)。初次接手建议先查 R05、C02、C01。跨产品流程见 [09](09-office-workflow.md)。在仓库根执行 `uv run python scripts/word_tree.py`，打开 `output/tree/word.html` 可全文搜索、切换四套索引、点编号、筛有图节点。文件只在本机使用，不上传。
+
+## 树的范围
+
+| 数据 | 本轮收录 | 可以回答的问题 |
+|---|---|---|
+| [Core 维护表](word-tree/core.tsv) | 84 个节点，35 回归、35 部分、14 待核 | 一个节点可含多个动作。覆盖当前盘点的主要编辑链路和计划项，不是所有按钮数量 |
+| [Word Web 快照](word-tree/web.tsv) | 8 个选项卡 175 条，全部关联到 Core 节点或待辨认项 | 2026-12-31 Skydive 简化功能区的可见入口，71 条带弹出标记，15 条禁用，9 条无标签，状态可重叠 |
+| [Microsoft 365 Word](word-tree/desktop.tsv) | 固定版工作表全部 5,638 行，2,570 个不同非空标识，199 行名称为空 | 查命令、上下文及父菜单。当前 Core 表显式关联 82 个不同桌面标识，其他留作候选 |
+| [LibreOffice Writer](word-tree/writer.tsv) | 11 个顶层菜单，556 条菜单或命令路径 | 查另一种分组、发现跨菜单关联，未采工具栏和动态菜单 |
+| [图片关联](word-tree/screens.tsv) | 28 张关联 31 个节点，含 25 张 Core 本地验收图、1 张网页菜单、2 张桌面样式图 | 一图多节点，宽窄屏可分别留图。有关联不代表做过同状态比较 |
+
+**回归**表示当前源码或旧验收有对应路径，本轮尚未验证效果。**部分**表示看到范围或行为差异。**待核**含外部候选和未辨认项。只有带版本、样例和测试结果的节点才可升为已验。P0 是内容正确性、协作风险或正在收尾的核心路径，P1 是论文和排版链路，P2 是操作细节，P3 是扩展评估。不要把当前分布换算为产品完成率。
+
+### 网页版采集
+
+| 选项卡 | 记录 | 弹出标记 | 禁用 | 无标签 |
+|---|---:|---:|---:|---:|
+| 开始 | 48 | 18 | 0 | 1 |
+| 插入 | 17 | 9 | 3 | 0 |
+| 布局 | 22 | 10 | 2 | 4 |
+| 引用 | 6 | 4 | 0 | 0 |
+| 审阅 | 27 | 12 | 6 | 0 |
+| 视图 | 14 | 2 | 2 | 2 |
+| 帮助 | 7 | 2 | 0 | 0 |
+| 表格 | 34 | 14 | 2 | 2 |
+
+原始材料来自用户桌面 Skydive 的《新建 Markdown File.md》和同目录 Word-web-ribbon-snapshot.json。只提取控件元数据，保留拆分按钮、同名入口、无标签项和当前禁用状态。Web 列中 Home:5,7-10 表示本次“开始”选项卡第 5、7 至 10 项。位置仅用于定位此版本，不能跨版本按序号合并。L06、T08 中的步进框按邻近区域暂归类，X01 保留未辨认项。
+
+**下一次浏览器采集**先补文件、图片、公式、页眉页脚、批注和正文右键，再从 71 个可展开候选里去掉已核实项、相同的功能区显示菜单和重复溢出项。用同一合成文档按空文档、选文字、表格普通格/合并格、浮动图、已有公式、待决修订、只读切换。每次仅扫描当前可见区域，另记新出现的浮层、模态框或窗格。图标没有文字时核可访问名称、提示与真实作用。不从账号专属加载项推断产品默认配置。
+
+### 桌面和开源参考
+
+微软 [Office Fluent 控件库](https://github.com/OfficeDev/office-fluent-ui-command-identifiers) 提供可批量读取的工作表。[固定版本、原文件哈希与各页统计](word-tree/index.md) 可追溯。工作表按单元格坐标解析，空白父级不会造成列错位。保留 Tab Set、Tab、Group/Context Menu、两级父控件、类型和 Policy ID。未填父级时不凭相邻行补路径。普通页、上下文页、后台、快速访问、右键菜单、非功能区命令需分开看。右键范围有 1,155 条，非功能区 977 条。重复命令保留所有位置。不能由这些记录推断弹窗默认值、许可、当前部署、中文译名或网页版是否支持。
+
+| 节点 | 桌面线索 | Writer 线索 | 核验重点 |
+|---|---|---|---|
+| C01 | TabReferences → GroupTableOfContents → TableOfContentsUpdate | InsertMenu → IndexesMenu → InsertMultiIndex | 对象、更新与删除三个动作分别测 |
+| C02 | FootnoteInsert、FootnoteEndnoteDialog | InsertFootnote、EditFootnote | 正文标号、注释编辑和页底排版分别测 |
+| C05 | CaptionInsert、CrossReferenceInsert | InsertCaptionDialog、InsertReferenceField | 目标稳定性、编号刷新、删除后的反馈 |
+| T06/T07 | TabTableToolsLayout → MergeCells / SplitCells | TableMenu → MergeCells / SplitCell | 显示跨度、内容归属和撤销 |
+| I01/I02 | TextWrapGallery、TextWrappingBehindText | AnchorMenu、WrapMenu | 位置和文字避让分开建模 |
+| R04–R06 | ReviewTrackChangesMenu、ReviewDisplayForReview | ChangesMenu、ShowTrackedChanges | 记录、显示和处理权限分开实现 |
+
+用 [微软网页与桌面功能对照](https://support.microsoft.com/en-us/word/word-features-comparison-word-for-the-web-vs-desktop.) 核查范围，例如网页表格排序和桌面文字表格互转应拆开。用 [Word 快捷键](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word) 补键盘路径。[Writer 菜单说明](https://help.libreoffice.org/latest/en-US/text/swriter/main0100.html) 可对照上游菜单 XML。不复制第三方界面资产、实现或私有文件。
+
+## 建议开发顺序
+
+### 第一批，先复现三个内容问题
+
+1. **R05 空单元格插入修订**。Skydive 在本地 8731 的所有标记下看到保存后空格只剩侧栏卡片，网页原位保留红字，点击有作者和操作。用两名成员各开一页，空格输入、非空格替换、段落对照。检查保存前后、刷新、切换标记、逐条接受与拒绝。建议文本不能进入已确认正文或被重复显示。关注 [Word.vue](../src/Word.vue) 的正文差异到单元格位置映射及 [Review.vue](../src/Review.vue)。新代码已有气泡和跟踪范围，需先复测。
+2. **C02 脚注顺序**。先在第二页插，再在第一页插，文中另放普通文本 [1]。现有 footnote 分支按全文方括号计数，在文末添加普通段落。改用稳定锚点、独立注释内容和按正文顺序派生的编号。新插为 1，原注为 2，普通数字不影响结果。核前后跳转、删除、跨页、当前输入可见、打印和 DOCX 注释关系。尾注另测。
+3. **C01 目录失效**。现有 toc 分支把目录标题写成 h2 并复制项目文字，无标题时中止。改用可更新对象，目录自身不进入大纲。无标题先出占位，新增、改名、移动、降级、删除后手动更新，检查页码、引导符、对齐、级别和链接。导航与目录共用标题来源，先明确 H12 大纲级别规则。
+
+### 第二批，核实现有改动，再决定补什么
+
+- [Word.vue](../src/Word.vue)、[SplitCellDialog.vue](../src/SplitCellDialog.vue)、[wordModel.ts](../src/wordModel.ts) 已有纵向跨度、矩形选择与弹窗。旧抽查中“普通格禁用、合并后直接拆”只作复现线索。先跑 T06/T07，再补 T03 整列选择、T04 删除移位、T08 分布。插表与拆分的 63 列来自网页提示，不能据此放宽本地模型限制。
+- I01–I04 已见浮动移动、缩放、旋转、图层和裁剪路径。核拖动实际坐标、图文重排、缩放与重载后位置。[docx_io.py](../office/docx_io.py) 已含 vMerge、浮动图片和插删修订读写代码。旧文中“拒绝导入”要按样本复测。
+- E01–E07 在 [InsertTools.vue](../src/InsertTools.vue)、[equation.ts](../src/equation.ts)、[equation.py](../office/equation.py)。已有多类模板和槽位，优先核嵌套编辑、过期选区保护与原生 OMML 往返。电子表格 formula.ts 不负责 Word 公式。
+
+### 第三批，论文和高频交互
+
+依次拆出 H12 样式定义与大纲、N08 页码和节、C04/C05 编号与引用、L03/L04 分栏、H08/H10 段落与制表位。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
+
+## 更新数据
+
+在仓库根目录运行。普通维护只需第一条。截图默认读取 output/playwright 和当前用户 OneDrive/Desktop，可用 --desktop 指定另一个目录。图片尺寸来自 PNG 文件头，裁图尺寸不等于视口。HTML 含本机路径，图片缺失仍能生成文字树。团队共享只提交脱敏清单和代码。
+
+~~~powershell
+uv run python scripts/word_tree.py
+# 刷新公开索引时才需下载，固定版本见脚本
+New-Item -ItemType Directory -Force output/tree | Out-Null
+uv run python scripts/word_inventory.py --urls | ForEach-Object {
+    $name, $url = $_ -split ' ', 2
+    Invoke-WebRequest -Uri $url -OutFile (Join-Path output/tree $name)
+}
+uv run python scripts/word_inventory.py
+# 新快照先生成候选文件，按语义比较，不能原位覆盖
+uv run python scripts/word_inventory.py --snapshot "$HOME/OneDrive/Desktop/Word-web-ribbon-snapshot.json" --out output/tree/web-next.tsv
+~~~
+
+新快照沿用 tabs[].tab.id/name 和 controls[].group/role/label/haspopup/disabled。确认无正文、真实姓名、路径和链接后才合入。若更换快照，联动调整 core.tsv 的范围和本文统计，再生成。脚本检查节点编号、所有 Web 行恰好分配一次、桌面引用存在、图片节点合法。映射语义、业务效果和视觉一致性仍需人审。

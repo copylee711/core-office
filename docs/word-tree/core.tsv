@@ -1,0 +1,85 @@
+id	分支	分组	功能与子项	本地状态	优先级	Web快照范围	桌面参考ID	验收或差距
+U01	界面	功能区	单行、经典、始终显示、只显示标签、自动调整	回归	P2	Home:47-48 Insert:16-17 Layout:21-22 References:5-6 Review:26-27 View:13-14 Help:6-7 Table:33-34		核窄屏更多菜单、滚动、Esc与偏好持久化
+U02	界面	工具搜索	Alt+Q、执行首项、无结果	部分	P2			补别名和深层入口，搜索无结果不判缺失
+U03	界面	信息窗格	文件名、同步、成员、文档信息	部分	P2			抽查左入口右开窗，缩放143%降至104%，按固定缩放与最佳宽度分别复测
+U04	界面	选区	迷你工具栏、正文与对象右键	回归	P2			触摸长按、滚屏避让、选区保持
+U05	界面	状态栏	页数、字数、语言、缩放滑块	回归	P2			核中文字符、选区数字、页码
+F01	文件	打开	本地导入DOCX、确认替换与原件归档	部分	P1		FileOpen FileOpenRecentFile	网页另有最近、查看所有文件和设备打开，核团队边界
+F02	文件	副本	JSON草稿、导出DOCX	部分	P1		FileSaveACopy	网页有联机副本与下载副本，明确历史及权限是否复制
+F03	文件	导出	Markdown、HTML、纯文本、打印/PDF	部分	P2		FileSaveAsPdfOrXps FileSaveAsWordOpenDocumentText	保留HTML和文本，另核带注释PDF、ODT及打印标记
+F04	文件	DOCX	未编辑返原件、编辑后重建	部分	P0		FileSaveAsWordDocx	编辑一个字后比较未知部件、样式、批注、域与修订
+F05	文件	工作区	返回团队、重命名、共享与成员	回归	P1			改名、断线、只读、撤权
+H01	开始	剪贴板	撤消、重做、剪切、复制、粘贴、纯文本、合并格式、格式刷	回归	P1	Home:1-4	PasteSpecialDialog	中文输入与跨段选区，连续格式刷另核
+H02	开始	字体	字体组、字号、增减字号、字体对话框与预览	回归	P2	Home:5,7-10	FontDialog	中文字号、混合值、确认与取消
+H03	开始	字形	粗体、斜体、下划线、删除线、上下标、清除格式	回归	P2	Home:11-14		检查局部格式与段落样式继承
+H04	开始	大小写	句首、全小写、全大写、词首大写、切换	回归	P2	Home:15		中英混排和窄屏子菜单
+H05	开始	调色	字色、突出显示、自动、无色	回归	P2	Home:16-19		核主按钮与下拉分别记忆
+H06	开始	列表	符号、编号、多级列表、升降级、缩进	部分	P1	Home:20-26		网页有清单，复核连续编号、重启与嵌套
+H07	开始	段落	四种对齐、边框、底纹、段落排序、编辑标记	回归	P2	Home:27-31		混合选区、边框范围与导出
+H08	开始	段落	行距、左缩进、首行、段前后、预览	部分	P1	Home:32-33	LineSpacingGallery ParagraphDialog	补右侧、悬挂、最小/固定/多倍值、同样式不加距，核字符与磅
+H09	开始	段落	换行和分页	回归	P1			孤行控制、与下段同页、段中不分页、段前分页分别跨页测
+H10	开始	段落	制表位	待核	P1			网页可设位置、左中右对齐、引导符、默认间距与清除
+H11	开始	样式	正文、无间距、标题1–4、引用	部分	P1	Home:34-38	StylesPane	标题默认黑色作为项目偏好，不覆盖导入格式
+H12	开始	样式	修改定义、格式、段落、大纲级别	待核	P1		StylesModifyStyle	桌面实测仅本文档，存量与新增标题同步，区分直接格式
+H13	开始	编辑	查找、替换、全选、左侧导航	回归	P1	Home:39-40		定位目标应可见，过滤与替换后保持上下文
+H14	开始	服务	听写、加载项、第三方助手	待核	P3	Home:41-42,44-46		按账号出现，外发内容须独立授权，AI规划不计实现
+N01	插入	页面	空白页、分页符、水平线、日期	回归	P2	Insert:1		禁用场景、分页前后撤销
+N02	插入	表格	网格、选择行和列	部分	P1	Insert:2	TableInsertGallery TableInsertDialogWord	本地弹层16列20行，网页居中模态步进框提示1–63列，实测边界另核
+N03	插入	图片	设备上传	部分	P2	Insert:3		网页另列云盘、图库、网页搜索，区分团队云盘与外部服务
+N04	插入	绘图	画板、钢笔、荧光笔、橡皮、粗细、撤销、清空与插入	回归	P2	Insert:4		触控、取消、导出后对象类型
+N05	插入	链接	插入、打开、编辑、移除	部分	P1	Insert:5-6	HyperlinkInsert HyperlinkCopy	贴近链接显示目标与复制，不推挤正文，滚动跟随
+N06	插入	对象	书签、联机视频	待核	P3	Insert:8-9		视频在样本禁用，勿据此承诺可播放
+N07	插入	页眉页脚	编辑文字、双击页边	部分	P1	Insert:11 View:9		跨页同步，分节、首页和奇偶页另核
+N08	插入	页码	页底居中、居右、删除	部分	P1	Insert:12	HeaderFooterPageNumberInsert PageNumberFormat	网页六格缩略图、插入页数、管理与删除，核页首底左右中、续节或起始、数字/罗马/字母/短线
+N09	插入	字符	特殊符号、快捷表情	回归	P2	Insert:14-15		非BMP字符、字体回退与重载
+L01	布局	页面	页边距图库与自定义	部分	P1	Layout:1	MarginsCustomMargins	常规、窄、中等、宽、Office 2003；自定义由px改厘米显示，核四边换算
+L02	布局	页面	纵横方向、纸张大小	部分	P1	Layout:2-3	PageSetupDialog	保留A3/B5，补法定、行政、自定义宽高与尺寸图示，核Letter精度
+L03	布局	分栏	一、二、三栏	部分	P1	Layout:4	ColumnsDialog	补左右预设、等宽开关、栏宽间距与分隔线，切换后保持光标可见
+L04	布局	分隔符	分页、段前分页、水平线	部分	P1	Layout:5	BreaksGallery	网页有页面和列，核分栏符与节范围，勿混淆段前分页
+L05	布局	行号	连续、每页、每节、段落例外、选项	待核	P2	Layout:6	LineNumbersMenu LineNumbersOptionsDialog	起始、距正文、间隔、未启用置灰，核预览打印
+L06	布局	段落	缩进与段前后快捷输入	部分	P1	Layout:7-18		四组步进控件标签不全，逐个核实顺序与单位
+L07	布局	页面外观	水印、底色、页面边框	部分	P2	Layout:19-20		本地有水印底色，页面边框另核
+C01	引用	目录	按标题生成静态项目列表	部分	P0	Insert:7 References:1	TableOfContentsGallery TableOfContentsUpdate TableOfContentsRemove	无标题也应显示占位，提供更新、设置、删除；排除自身，核页码、引导符、链接及级别
+C02	引用	注释	脚注、编辑与前后跳转	部分	P0	References:2 View:10	FootnoteInsert FootnoteEndnoteDialog	当前按方括号计数并追加文末，需按锚点排序，底部编辑区可见，核格式及分页
+C03	引用	注释	尾注、跳转与编号	部分	P1	References:3 View:11	EndnoteInsertWord	脚注与尾注分开编号，文末或节末另核
+C04	引用	引文	来源、作者、标题、年份、出版物或网址、插入与更新、生成书目	部分	P1	References:4	CitationInsert BibliographyManageSources BibliographyStyle	网页抽查看到Mendeley、RefWorks和更多加载项，保留本地原生路径，核文内与文末制式一致
+C05	引用	编号	题注、交叉引用、图表目录	待核	P1		CaptionInsert CrossReferenceInsert TableOfFiguresUpdate	图下表上、公式右编号、文献序号以稳定目标关联，移动删除后更新
+C06	引用	索引	索引项、索引与引证目录	待核	P3		IndexMarkEntry IndexInsert TableOfAuthoritiesInsert	桌面扩展，先评估域兼容
+R01	审阅	检查	编辑器、重复词、空格、标点、字数、辅助功能	部分	P2	Home:43 Review:1-7		内置规则与完整拼写语法服务分开，核定位与选区计数
+R02	审阅	语言	翻译、校对语言	待核	P3	Review:9-10	TranslateMenu SetLanguage	区分选区、全文与语言可用性
+R03	审阅	批注	新建、回复、解决、重开、筛选	部分	P1	Insert:10 Review:8,11-17	ReviewNewComment	核已读、删除、前后导航、锚点和原生批注保留
+R04	审阅	跟踪	关闭、针对所有人、只是我的	回归	P0	Review:19	ReviewTrackChangesMenu	核作用范围是否跨会话生效，客户端选项不得提升权限
+R05	审阅	标记	简单、所有标记、正文插删与气泡	部分	P0	Review:18	ReviewDisplayForReview	空表格单元格修订不可只剩卡片，检查同页重叠与窄屏作者卡
+R06	审阅	审阅	接受、拒绝、下一条、全部、筛选、撤回	回归	P0	Review:20-25	ReviewAcceptChangeMenu ReviewRejectChangeMenu	筛选范围、过期建议、本人、多人冲突及批处理中撤权
+R07	审阅	互通	DOCX插入删除与作者	回归	P0			核段落、单元格和跨段差异，外部作者不绑定宿主授权
+R08	审阅	版本	记录、筛选、下载、命名、恢复与审阅流程	回归	P1			恢复归档、历史关联、旧会话拦截
+R09	审阅	对比	比较文档与合并修订	待核	P3		ReviewCompareTwoVersions ReviewCombineRevisions	桌面命令，与协作冲突处理分开
+R10	审阅	同步	远程光标、选区、草稿冲突、撤销重做	回归	P0			断线重试、幂等、保留同事改动、光标不入历史
+V01	视图与帮助	阅读	单独页面、阅读视图、沉浸式阅读器	部分	P2	View:1-3		网页有播放、语音、字号间距主题、音节词性、行焦点、图词典、翻译与练习，按语言核禁用
+V02	视图与帮助	缩放	滑块、预设、100%、适合宽度	回归	P1	View:6	ZoomDialog ZoomPageWidth	固定比例与自动适宽对照，开关侧栏后还原
+V03	视图与帮助	导航	标尺、拖动边距、导航窗格、深色模式	回归	P1	View:7-8,12		左侧定位，改名与大纲层级同步
+V04	视图与帮助	帮助	快捷键、设置、辅助功能、许可	部分	P2	Help:1-5		网页另有反馈、支持、新增功能，独立维护本产品帮助
+T01	表格	样式	五个预设与六项样式选项	部分	P1	Table:1-11		网页普通、网格、清单三组图库与清除，核标题/汇总、首末列、镶边
+T02	表格	外观	边框、单元格底纹	待核	P2	Table:12-14		区分段落边框、整表样式和单格格式
+T03	表格	选择	表格、行、单元格、矩形拖选	部分	P1	Table:15	TableSelectMenu TableColumnSelect	当前选择菜单未列整列，核跨合并范围、Tab与方向键
+T04	表格	删除	行、列、整表	部分	P1	Table:16	CellsDelete	补删单元格居中弹窗，向左、向上、整行、整列，核选区和撤销
+T05	表格	插入	上下行、左右列	回归	P1	Table:17	TableInsertCellsDialog	核跨合并插行、删除起始行、表尾Tab及移位插格
+T06	表格	合并	向右、向下、矩形、纵横混合	回归	P0	Table:18	MergeCells	校验跨度、邻格内容与vMerge续行，重开后无重复
+T07	表格	拆分	列行输入、取消与确定	回归	P0	Table:19	SplitCells	普通格网页默认2×1，两行合并样本2×2，改1×2后内容在上格
+T08	表格	尺寸	最小行高、列宽、分布行列	待核	P1	Table:20-26	TableRowHeight TableColumnWidth TableRowsDistribute TableColumnsDistribute	核步进单位、合并格与超页边界
+T09	表格	数据	对齐、排序、保留首行	部分	P1	Table:27-29		核纵向对齐、合并时限制与标题行
+T10	表格	跨页	固定行、取消固定行、表格替换文字	待核	P2	Table:30-32		核固定与重复表头区别，检查打印和无障碍
+T11	表格	转换	拆分表格、文字互转、自动调整	待核	P3		TableSplitTable TableAutoFitMenu	桌面扩展，核相邻同宽表识别
+I01	图片	环绕	嵌入、四周左/右、衬于下方、浮于上方、上下型	回归	P0		TextWrapGallery TextWrappingBehindText TextWrappingInFrontOfText	网页抽查前五种，保留本地上下型，核文字重排与层叠
+I02	图片	位置	浮动拖动、对齐、底层命中	回归	P0			75/100/150%跨页滚动、Esc、远端删除、一次提交与回滚
+I03	图片	尺寸	八柄、预设、纵横比、旋转	回归	P1			检查手柄命中、角度、大小输入与撤销
+I04	图片	外观	边框、裁剪、重置、图片属性	部分	P1		PictureCrop	网页格式窗格有透明度、四边偏移、旋转角度，核原图保留与样式图库
+I05	图片	操作	复制、替换文字、删除	回归	P2			选中对象右键与导出无障碍描述
+E01	公式	面板	插入、双击更新、最近、符号、结构、常用公式	回归	P0	Insert:13	EquationInsertNew EquationSymbolsInsertGallery	宽屏侧栏与窄屏底部面板，原位更新不重复
+E02	公式	结构	上下标、左标、分数、根式	回归	P1		EquationScriptGallery EquationFractionGallery EquationRadicalGallery	嵌套分式、任意次根与空槽往返
+E03	公式	结构	括号、突出、上下线、向量	回归	P1		EquationDelimiterGallery EquationAccentGallery	大小伸缩、单双竖线、重音位置
+E04	公式	结构	大型运算符、函数、积分	回归	P1		EquationLargeOperatorGallery EquationFunctionGallery EquationIntegralGallery	上下限、连乘、环路积分及组合
+E05	公式	结构	极限和对数、运算符、矩阵	回归	P1		EquationLimitGallery EquationOperatorGallery EquationMatrixGallery	网页运算符子模板仍待采，矩阵按桌面补测
+E06	公式	编辑	槽位点击、键盘切换、撤销重做、清空、预览	回归	P0			Tab反向、方向键、删除、粘贴、IME、选区过期与并发
+E07	公式	互通	结构化输入、MathML显示、OMML导入导出	部分	P0		EquationLaTexFormat EquationUnicodeFormat EquationConvert	区分语法子集与完整转换，须在Word继续编辑并重存
+X01	待辨认	无标签	开始及视图未命名控件	待核	P2	Home:6 View:4-5		按相邻标签、可访问名称和展开前后状态辨认，不推测功能

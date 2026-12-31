@@ -1,0 +1,29 @@
+节点	来源	状态	相对文件
+N08	Web	页码菜单展开（裁图）	word-page-number-menu.png
+H12	桌面	修改标题样式（自定义模板）	新建 Markdown File.assets/image-20261231140108576.png
+H12 H08	桌面	格式与段落（自定义模板）	新建 Markdown File.assets/image-20261231140157291.png
+U01	Core	经典功能区	classic.png
+U01	Core	窄屏经典功能区	mobile-classic.png
+U01	Core	窄屏溢出菜单	word-overflow.png
+U04	Core	正文右键	word-context-menu.png
+F01 F02 F03	Core	文件菜单	word-file-menu.png
+F01	Core	导入确认	word-import.png
+H02 H03	Core	字体设置	font-dialog.png
+H04	Core	大小写菜单	desktop-case.png
+H04	Core	窄屏大小写菜单	mobile-case.png
+H05	Core	调色板	word-palette.png
+H06	Core	项目符号	word-bullets.png
+H08 H09	Core	段落设置	paragraph-dialog.png
+N02	Core	窄屏网格悬停	mobile-grid.png
+L01	Core	页边距预设	margin-gallery.png
+L01 L02 L03 N07 N08 L07	Core	综合页面设置	page-setup-dialog.png
+V01	Core	阅读模式	word-reading.png
+V03 H13	Core	导航窗格	word-navigation.png
+T01 T03	Core	表格上下文	word-table-tab.png
+T06	Core	横向合并后	merged-table.png
+I01	Core	文字环绕菜单	picture-wrap.png
+R05	Core	修订气泡	revision-bubbles.png
+R08	Core	历史窗格	history.png
+E01	Core	公式面板宽屏	math-wide.png
+E01	Core	公式面板窄屏	math-mobile.png
+C04	Core	引文管理宽屏	citation-wide.png

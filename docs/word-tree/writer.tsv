@@ -1,0 +1,557 @@
+type	path	command
+menu	.uno:PickList	.uno:PickList
+menuitem	.uno:PickList > .uno:AddDirect	.uno:AddDirect
+menuitem	.uno:PickList > .uno:OpenFromWriter	.uno:OpenFromWriter
+menuitem	.uno:PickList > .uno:OpenRemote	.uno:OpenRemote
+menuitem	.uno:PickList > .uno:RecentFileList	.uno:RecentFileList
+menuitem	.uno:PickList > .uno:CloseDoc	.uno:CloseDoc
+menuitem	.uno:PickList > .uno:AutoPilotMenu	.uno:AutoPilotMenu
+menu	.uno:PickList > .uno:TemplateMenu	.uno:TemplateMenu
+menuitem	.uno:PickList > .uno:TemplateMenu > .uno:OpenTemplate	.uno:OpenTemplate
+menuitem	.uno:PickList > .uno:TemplateMenu > .uno:SaveAsTemplate	.uno:SaveAsTemplate
+menuitem	.uno:PickList > .uno:TemplateMenu > .uno:NewDoc	.uno:NewDoc
+menuitem	.uno:PickList > .uno:CompareDocuments	.uno:CompareDocuments
+menuitem	.uno:PickList > .uno:MergeDocuments	.uno:MergeDocuments
+menuitem	.uno:PickList > .uno:Reload	.uno:Reload
+menuitem	.uno:PickList > .uno:VersionDialog	.uno:VersionDialog
+menuitem	.uno:PickList > .uno:Save	.uno:Save
+menuitem	.uno:PickList > .uno:SaveAs	.uno:SaveAs
+menuitem	.uno:PickList > .uno:SaveAsRemote	.uno:SaveAsRemote
+menuitem	.uno:PickList > .uno:SaveACopy	.uno:SaveACopy
+menuitem	.uno:PickList > .uno:SaveAll	.uno:SaveAll
+menuitem	.uno:PickList > .uno:CheckOut	.uno:CheckOut
+menuitem	.uno:PickList > .uno:CancelCheckOut	.uno:CancelCheckOut
+menuitem	.uno:PickList > .uno:CheckIn	.uno:CheckIn
+menuitem	.uno:PickList > .uno:ExportTo	.uno:ExportTo
+menu	.uno:PickList > .uno:ExportAsMenu	.uno:ExportAsMenu
+menuitem	.uno:PickList > .uno:ExportAsMenu > .uno:ExportToPDF	.uno:ExportToPDF
+menuitem	.uno:PickList > .uno:ExportAsMenu > .uno:ExportDirectToPDF	.uno:ExportDirectToPDF
+menuitem	.uno:PickList > .uno:ExportAsMenu > .uno:ExportToEPUB	.uno:ExportToEPUB
+menuitem	.uno:PickList > .uno:ExportAsMenu > .uno:ExportDirectToEPUB	.uno:ExportDirectToEPUB
+menu	.uno:PickList > .uno:SendToMenu	.uno:SendToMenu
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendMail	.uno:SendMail
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendMailDocAsOOo	.uno:SendMailDocAsOOo
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendMailDocAsMS	.uno:SendMailDocAsMS
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendMailDocAsPDF	.uno:SendMailDocAsPDF
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendViaBluetooth	.uno:SendViaBluetooth
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:NewGlobalDoc	.uno:NewGlobalDoc
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:NewHtmlDoc	.uno:NewHtmlDoc
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendOutlineToStarImpress	.uno:SendOutlineToStarImpress
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendOutlineToClipboard	.uno:SendOutlineToClipboard
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:CreateAbstract	.uno:CreateAbstract
+menuitem	.uno:PickList > .uno:SendToMenu > .uno:SendAbstractToStarImpress	.uno:SendAbstractToStarImpress
+menuitem	.uno:PickList > .uno:WebHtml	.uno:WebHtml
+menuitem	.uno:PickList > .uno:PrintPreview	.uno:PrintPreview
+menuitem	.uno:PickList > .uno:Print	.uno:Print
+menuitem	.uno:PickList > .uno:PrinterSetup	.uno:PrinterSetup
+menuitem	.uno:PickList > .uno:SetDocumentProperties	.uno:SetDocumentProperties
+menu	.uno:PickList > .uno:SignaturesMenu	.uno:SignaturesMenu
+menuitem	.uno:PickList > .uno:SignaturesMenu > .uno:Signature	.uno:Signature
+menuitem	.uno:PickList > .uno:SignaturesMenu > .uno:SignPDF	.uno:SignPDF
+menuitem	.uno:PickList > .uno:Quit	.uno:Quit
+menu	.uno:EditMenu	.uno:EditMenu
+menuitem	.uno:EditMenu > .uno:Undo	.uno:Undo
+menuitem	.uno:EditMenu > .uno:Redo	.uno:Redo
+menuitem	.uno:EditMenu > .uno:Repeat	.uno:Repeat
+menuitem	.uno:EditMenu > .uno:Cut	.uno:Cut
+menuitem	.uno:EditMenu > .uno:Copy	.uno:Copy
+menuitem	.uno:EditMenu > .uno:Paste	.uno:Paste
+menu	.uno:EditMenu > .uno:PasteSpecialMenu	.uno:PasteSpecialMenu
+menuitem	.uno:EditMenu > .uno:PasteSpecialMenu > .uno:PasteUnformatted	.uno:PasteUnformatted
+menuitem	.uno:EditMenu > .uno:PasteSpecialMenu > .uno:PasteSpecial	.uno:PasteSpecial
+menuitem	.uno:EditMenu > .uno:PasteSpecialMenu > .uno:PasteNestedTable	.uno:PasteNestedTable
+menuitem	.uno:EditMenu > .uno:PasteSpecialMenu > .uno:PasteRowsBefore	.uno:PasteRowsBefore
+menuitem	.uno:EditMenu > .uno:PasteSpecialMenu > .uno:PasteColumnsBefore	.uno:PasteColumnsBefore
+menuitem	.uno:EditMenu > .uno:SelectAll	.uno:SelectAll
+menu	.uno:EditMenu > .uno:SelectionModeMenu	.uno:SelectionModeMenu
+menuitem	.uno:EditMenu > .uno:SelectionModeMenu > .uno:SelectionModeDefault	.uno:SelectionModeDefault
+menuitem	.uno:EditMenu > .uno:SelectionModeMenu > .uno:SelectionModeBlock	.uno:SelectionModeBlock
+menuitem	.uno:EditMenu > .uno:SelectTextMode	.uno:SelectTextMode
+menuitem	.uno:EditMenu > vnd.sun.star.findbar:FocusToFindbar	vnd.sun.star.findbar:FocusToFindbar
+menuitem	.uno:EditMenu > .uno:SearchDialog	.uno:SearchDialog
+menuitem	.uno:EditMenu > .uno:GotoPage	.uno:GotoPage
+menu	.uno:EditMenu > .uno:ChangesMenu	.uno:ChangesMenu
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:TrackChanges	.uno:TrackChanges
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:ShowTrackedChanges	.uno:ShowTrackedChanges
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:AcceptTrackedChanges	.uno:AcceptTrackedChanges
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:PreviousTrackedChange	.uno:PreviousTrackedChange
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:NextTrackedChange	.uno:NextTrackedChange
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:AcceptTrackedChange	.uno:AcceptTrackedChange
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:AcceptTrackedChangeToNext	.uno:AcceptTrackedChangeToNext
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:AcceptAllTrackedChanges	.uno:AcceptAllTrackedChanges
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:RejectTrackedChange	.uno:RejectTrackedChange
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:RejectTrackedChangeToNext	.uno:RejectTrackedChangeToNext
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:RejectAllTrackedChanges	.uno:RejectAllTrackedChanges
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:ReinstateTrackedChange	.uno:ReinstateTrackedChange
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:ReinstateTrackedChangeToNext	.uno:ReinstateTrackedChangeToNext
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:ReinstateAllTrackedChanges	.uno:ReinstateAllTrackedChanges
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:CommentChangeTracking	.uno:CommentChangeTracking
+menuitem	.uno:EditMenu > .uno:ChangesMenu > .uno:ProtectTraceChangeMode	.uno:ProtectTraceChangeMode
+menu	.uno:EditMenu > .uno:EditCommentsMenu	.uno:EditCommentsMenu
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:ReplyComment	.uno:ReplyComment
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:ResolveComment	.uno:ResolveComment
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:ResolveCommentThread	.uno:ResolveCommentThread
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:PromoteComment	.uno:PromoteComment
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:DeleteComment	.uno:DeleteComment
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:DeleteCommentThread	.uno:DeleteCommentThread
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:DeleteAuthor	.uno:DeleteAuthor
+menuitem	.uno:EditMenu > .uno:EditCommentsMenu > .uno:DeleteAllNotes	.uno:DeleteAllNotes
+menuitem	.uno:EditMenu > .uno:EditHyperlink	.uno:EditHyperlink
+menu	.uno:EditMenu > .uno:EditLinksMenu	.uno:EditLinksMenu
+menuitem	.uno:EditMenu > .uno:EditLinksMenu > .uno:EditFootnote	.uno:EditFootnote
+menuitem	.uno:EditMenu > .uno:EditLinksMenu > .uno:IndexEntryDialog	.uno:IndexEntryDialog
+menuitem	.uno:EditMenu > .uno:EditLinksMenu > .uno:AuthoritiesEntryDialog	.uno:AuthoritiesEntryDialog
+menuitem	.uno:EditMenu > .uno:FieldDialog	.uno:FieldDialog
+menuitem	.uno:EditMenu > .uno:LinkDialog	.uno:LinkDialog
+menuitem	.uno:EditMenu > .uno:ObjectMenue	.uno:ObjectMenue
+menuitem	.uno:EditMenu > .uno:ChangeDatabaseField	.uno:ChangeDatabaseField
+menuitem	.uno:EditMenu > .uno:ShadowCursor	.uno:ShadowCursor
+menuitem	.uno:EditMenu > .uno:EditDoc	.uno:EditDoc
+menu	.uno:ViewMenu	.uno:ViewMenu
+menuitem	.uno:ViewMenu > .uno:PrintLayout	.uno:PrintLayout
+menuitem	.uno:ViewMenu > .uno:BrowseView	.uno:BrowseView
+menuitem	.uno:ViewMenu > .uno:DraftView	.uno:DraftView
+menu	.uno:ViewMenu > .uno:PagesLayout	.uno:PagesLayout
+menuitem	.uno:ViewMenu > .uno:PagesLayout > .uno:SinglePagePerRow	.uno:SinglePagePerRow
+menuitem	.uno:ViewMenu > .uno:PagesLayout > .uno:MultiplePagesPerRow	.uno:MultiplePagesPerRow
+menuitem	.uno:ViewMenu > .uno:PagesLayout > .uno:BookView	.uno:BookView
+menuitem	.uno:ViewMenu > .uno:UIPicker	.uno:UIPicker
+menuitem	.uno:ViewMenu > .uno:AvailableToolbars	.uno:AvailableToolbars
+menuitem	.uno:ViewMenu > .uno:StatusBarVisible	.uno:StatusBarVisible
+menu	.uno:ViewMenu > .uno:RulerMenu	.uno:RulerMenu
+menuitem	.uno:ViewMenu > .uno:RulerMenu > .uno:Ruler	.uno:Ruler
+menuitem	.uno:ViewMenu > .uno:RulerMenu > .uno:VRuler	.uno:VRuler
+menu	.uno:ViewMenu > .uno:ScrollBarMenu	.uno:ScrollBarMenu
+menuitem	.uno:ViewMenu > .uno:ScrollBarMenu > .uno:HScroll	.uno:HScroll
+menuitem	.uno:ViewMenu > .uno:ScrollBarMenu > .uno:VScroll	.uno:VScroll
+menu	.uno:ViewMenu > .uno:GridsMenu	.uno:GridsMenu
+menuitem	.uno:ViewMenu > .uno:GridsMenu > .uno:GridVisible	.uno:GridVisible
+menuitem	.uno:ViewMenu > .uno:GridsMenu > .uno:GridUse	.uno:GridUse
+menuitem	.uno:ViewMenu > .uno:GridsMenu > .uno:HelplinesMove	.uno:HelplinesMove
+menuitem	.uno:ViewMenu > .uno:GridsMenu > .uno:BaselineGridVisible	.uno:BaselineGridVisible
+menuitem	.uno:ViewMenu > .uno:ControlCodes	.uno:ControlCodes
+menuitem	.uno:ViewMenu > .uno:ShowBoundaries	.uno:ShowBoundaries
+menuitem	.uno:ViewMenu > .uno:ShowGraphics	.uno:ShowGraphics
+menuitem	.uno:ViewMenu > .uno:ShowWhitespace	.uno:ShowWhitespace
+menuitem	.uno:ViewMenu > .uno:ViewTrackChanges	.uno:ViewTrackChanges
+menuitem	.uno:ViewMenu > .uno:ShowAnnotations	.uno:ShowAnnotations
+menuitem	.uno:ViewMenu > .uno:ShowResolvedAnnotations	.uno:ShowResolvedAnnotations
+menuitem	.uno:ViewMenu > .uno:Marks	.uno:Marks
+menuitem	.uno:ViewMenu > .uno:Fieldnames	.uno:Fieldnames
+menuitem	.uno:ViewMenu > .uno:ShowHiddenParagraphs	.uno:ShowHiddenParagraphs
+menuitem	.uno:ViewMenu > .uno:Sidebar	.uno:Sidebar
+menuitem	.uno:ViewMenu > .uno:ViewSidebarStyles	.uno:ViewSidebarStyles
+menuitem	.uno:ViewMenu > .uno:Gallery	.uno:Gallery
+menuitem	.uno:ViewMenu > .uno:Navigator	.uno:Navigator
+menuitem	.uno:ViewMenu > .uno:ViewDataSourceBrowser	.uno:ViewDataSourceBrowser
+menuitem	.uno:ViewMenu > .uno:FullScreen	.uno:FullScreen
+menu	.uno:ViewMenu > .uno:ZoomMenu	.uno:ZoomMenu
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:ZoomPage	.uno:ZoomPage
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:ZoomPageWidth	.uno:ZoomPageWidth
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:ZoomOptimal	.uno:ZoomOptimal
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:Zoom50Percent	.uno:Zoom50Percent
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:Zoom75Percent	.uno:Zoom75Percent
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:Zoom100Percent	.uno:Zoom100Percent
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:Zoom150Percent	.uno:Zoom150Percent
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:Zoom200Percent	.uno:Zoom200Percent
+menuitem	.uno:ViewMenu > .uno:ZoomMenu > .uno:Zoom	.uno:Zoom
+menu	.uno:InsertMenu	.uno:InsertMenu
+menuitem	.uno:InsertMenu > .uno:InsertPagebreak	.uno:InsertPagebreak
+menu	.uno:InsertMenu > .uno:BreaksMenu	.uno:BreaksMenu
+menuitem	.uno:InsertMenu > .uno:BreaksMenu > .uno:InsertLinebreak	.uno:InsertLinebreak
+menuitem	.uno:InsertMenu > .uno:BreaksMenu > .uno:InsertColumnBreak	.uno:InsertColumnBreak
+menuitem	.uno:InsertMenu > .uno:BreaksMenu > .uno:InsertLandscapePage	.uno:InsertLandscapePage
+menuitem	.uno:InsertMenu > .uno:BreaksMenu > .uno:InsertBreak	.uno:InsertBreak
+menuitem	.uno:InsertMenu > .uno:InsertGraphic	.uno:InsertGraphic
+menuitem	.uno:InsertMenu > .uno:InsertObjectChart	.uno:InsertObjectChart
+menu	.uno:InsertMenu > .uno:GraphicMenu	.uno:GraphicMenu
+menuitem	.uno:InsertMenu > .uno:GraphicMenu > .uno:Gallery	.uno:Gallery
+menu	.uno:InsertMenu > .uno:GraphicMenu > .uno:Scan	.uno:Scan
+menuitem	.uno:InsertMenu > .uno:GraphicMenu > .uno:Scan > .uno:TwainSelect	.uno:TwainSelect
+menuitem	.uno:InsertMenu > .uno:GraphicMenu > .uno:Scan > .uno:TwainTransfer	.uno:TwainTransfer
+menuitem	.uno:InsertMenu > .uno:GraphicMenu > .uno:InsertAVMedia	.uno:InsertAVMedia
+menu	.uno:InsertMenu > .uno:ObjectMenu	.uno:ObjectMenu
+menuitem	.uno:InsertMenu > .uno:ObjectMenu > .uno:InsertObjectStarMath	.uno:InsertObjectStarMath
+menuitem	.uno:InsertMenu > .uno:ObjectMenu > .uno:InsertQrCode	.uno:InsertQrCode
+menuitem	.uno:InsertMenu > .uno:ObjectMenu > .uno:InsertObject	.uno:InsertObject
+menu	.uno:InsertMenu > .uno:ShapesMenu	.uno:ShapesMenu
+menu	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu	.uno:ShapesLineMenu
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:Line	.uno:Line
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:Freeline_Unfilled	.uno:Freeline_Unfilled
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:Freeline	.uno:Freeline
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:Bezier_Unfilled	.uno:Bezier_Unfilled
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:BezierFill	.uno:BezierFill
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:Polygon_Unfilled	.uno:Polygon_Unfilled
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:Polygon_Diagonal_Unfilled	.uno:Polygon_Diagonal_Unfilled
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ShapesLineMenu > .uno:Polygon_Diagonal	.uno:Polygon_Diagonal
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ConnectorToolbox	.uno:ConnectorToolbox
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:BasicShapes	.uno:BasicShapes
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:ArrowShapes	.uno:ArrowShapes
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:SymbolShapes	.uno:SymbolShapes
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:StarShapes	.uno:StarShapes
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:CalloutShapes	.uno:CalloutShapes
+menuitem	.uno:InsertMenu > .uno:ShapesMenu > .uno:FlowChartShapes	.uno:FlowChartShapes
+menuitem	.uno:InsertMenu > .uno:InsertSection	.uno:InsertSection
+menuitem	.uno:InsertMenu > .uno:InsertDoc	.uno:InsertDoc
+menuitem	.uno:InsertMenu > .uno:DrawText	.uno:DrawText
+menuitem	.uno:InsertMenu > .uno:InsertAnnotation	.uno:InsertAnnotation
+menu	.uno:InsertMenu > .uno:InsertFrameMenu	.uno:InsertFrameMenu
+menuitem	.uno:InsertMenu > .uno:InsertFrameMenu > .uno:InsertFrameInteract	.uno:InsertFrameInteract
+menuitem	.uno:InsertMenu > .uno:InsertFrameMenu > .uno:InsertFrame	.uno:InsertFrame
+menuitem	.uno:InsertMenu > .uno:FontworkGalleryFloater	.uno:FontworkGalleryFloater
+menuitem	.uno:InsertMenu > .uno:InsertCaptionDialog	.uno:InsertCaptionDialog
+menuitem	.uno:InsertMenu > .uno:HyperlinkDialog	.uno:HyperlinkDialog
+menuitem	.uno:InsertMenu > .uno:InsertBookmark	.uno:InsertBookmark
+menuitem	.uno:InsertMenu > .uno:InsertReferenceField	.uno:InsertReferenceField
+menuitem	.uno:InsertMenu > .uno:InsertSymbol	.uno:InsertSymbol
+menu	.uno:InsertMenu > .uno:FormattingMarkMenu	.uno:FormattingMarkMenu
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertNonBreakingSpace	.uno:InsertNonBreakingSpace
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertHardHyphen	.uno:InsertHardHyphen
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertSoftHyphen	.uno:InsertSoftHyphen
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertNarrowNobreakSpace	.uno:InsertNarrowNobreakSpace
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertZWSP	.uno:InsertZWSP
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertWJ	.uno:InsertWJ
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertLRM	.uno:InsertLRM
+menuitem	.uno:InsertMenu > .uno:FormattingMarkMenu > .uno:InsertRLM	.uno:InsertRLM
+menu	.uno:InsertMenu > .uno:InsertFootnotesMenu	.uno:InsertFootnotesMenu
+menuitem	.uno:InsertMenu > .uno:InsertFootnotesMenu > .uno:InsertFootnote	.uno:InsertFootnote
+menuitem	.uno:InsertMenu > .uno:InsertFootnotesMenu > .uno:InsertEndnote	.uno:InsertEndnote
+menuitem	.uno:InsertMenu > .uno:InsertFootnotesMenu > .uno:InsertFootnoteDialog	.uno:InsertFootnoteDialog
+menu	.uno:InsertMenu > .uno:IndexesMenu	.uno:IndexesMenu
+menuitem	.uno:InsertMenu > .uno:IndexesMenu > .uno:InsertMultiIndex	.uno:InsertMultiIndex
+menuitem	.uno:InsertMenu > .uno:IndexesMenu > .uno:InsertIndexesEntry	.uno:InsertIndexesEntry
+menuitem	.uno:InsertMenu > .uno:IndexesMenu > .uno:InsertAuthoritiesEntry	.uno:InsertAuthoritiesEntry
+menuitem	.uno:InsertMenu > .uno:PageNumberWizard	.uno:PageNumberWizard
+menuitem	.uno:InsertMenu > .uno:InsertFieldCtrl	.uno:InsertFieldCtrl
+menu	.uno:InsertMenu > .uno:InsertHeaderFooterMenu	.uno:InsertHeaderFooterMenu
+menuitem	.uno:InsertMenu > .uno:InsertHeaderFooterMenu > .uno:InsertPageHeader	.uno:InsertPageHeader
+menuitem	.uno:InsertMenu > .uno:InsertHeaderFooterMenu > .uno:InsertPageFooter	.uno:InsertPageFooter
+menuitem	.uno:InsertMenu > .uno:InsertEnvelope	.uno:InsertEnvelope
+menuitem	.uno:InsertMenu > .uno:InsertSignatureLine	.uno:InsertSignatureLine
+menu	.uno:FormatMenu	.uno:FormatMenu
+menu	.uno:FormatMenu > .uno:FormatTextMenu	.uno:FormatTextMenu
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:Bold	.uno:Bold
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:Italic	.uno:Italic
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:UnderlineSingle	.uno:UnderlineSingle
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:UnderlineDouble	.uno:UnderlineDouble
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:Strikeout	.uno:Strikeout
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:Overline	.uno:Overline
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:SuperScript	.uno:SuperScript
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:SubScript	.uno:SubScript
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:Shadowed	.uno:Shadowed
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:OutlineFont	.uno:OutlineFont
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:Grow	.uno:Grow
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:Shrink	.uno:Shrink
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToUpper	.uno:ChangeCaseToUpper
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToLower	.uno:ChangeCaseToLower
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseRotateCase	.uno:ChangeCaseRotateCase
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToSentenceCase	.uno:ChangeCaseToSentenceCase
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToTitleCase	.uno:ChangeCaseToTitleCase
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToToggleCase	.uno:ChangeCaseToToggleCase
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:SmallCaps	.uno:SmallCaps
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToHalfWidth	.uno:ChangeCaseToHalfWidth
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToFullWidth	.uno:ChangeCaseToFullWidth
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToHiragana	.uno:ChangeCaseToHiragana
+menuitem	.uno:FormatMenu > .uno:FormatTextMenu > .uno:ChangeCaseToKatakana	.uno:ChangeCaseToKatakana
+menu	.uno:FormatMenu > .uno:FormatSpacingMenu	.uno:FormatSpacingMenu
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:SpacePara1	.uno:SpacePara1
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:SpacePara115	.uno:SpacePara115
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:SpacePara15	.uno:SpacePara15
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:SpacePara2	.uno:SpacePara2
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:ParaspaceIncrease	.uno:ParaspaceIncrease
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:ParaspaceDecrease	.uno:ParaspaceDecrease
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:IncrementIndent	.uno:IncrementIndent
+menuitem	.uno:FormatMenu > .uno:FormatSpacingMenu > .uno:DecrementIndent	.uno:DecrementIndent
+menu	.uno:FormatMenu > .uno:TextAlign	.uno:TextAlign
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignStart	.uno:CommonAlignStart
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignHorizontalCenter	.uno:CommonAlignHorizontalCenter
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignEnd	.uno:CommonAlignEnd
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignJustified	.uno:CommonAlignJustified
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignLeft	.uno:CommonAlignLeft
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignRight	.uno:CommonAlignRight
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignTop	.uno:CommonAlignTop
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignVerticalCenter	.uno:CommonAlignVerticalCenter
+menuitem	.uno:FormatMenu > .uno:TextAlign > .uno:CommonAlignBottom	.uno:CommonAlignBottom
+menuitem	.uno:FormatMenu > .uno:FormatPaintbrush	.uno:FormatPaintbrush
+menuitem	.uno:FormatMenu > .uno:ResetAttributes	.uno:ResetAttributes
+menu	.uno:FormatMenu > .uno:SpotlightMenu	.uno:SpotlightMenu
+menuitem	.uno:FormatMenu > .uno:SpotlightMenu > .uno:HighlightCharDF	.uno:HighlightCharDF
+menuitem	.uno:FormatMenu > .uno:SpotlightMenu > .uno:SpotlightParaStyles	.uno:SpotlightParaStyles
+menuitem	.uno:FormatMenu > .uno:SpotlightMenu > .uno:SpotlightCharStyles	.uno:SpotlightCharStyles
+menuitem	.uno:FormatMenu > .uno:FontDialog	.uno:FontDialog
+menuitem	.uno:FormatMenu > .uno:ParagraphDialog	.uno:ParagraphDialog
+menu	.uno:FormatMenu > .uno:FormatBulletsMenu	.uno:FormatBulletsMenu
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:RemoveBullets	.uno:RemoveBullets
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:DefaultBullet	.uno:DefaultBullet
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:DefaultNumbering	.uno:DefaultNumbering
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:DecrementLevel	.uno:DecrementLevel
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:IncrementLevel	.uno:IncrementLevel
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:DecrementSubLevels	.uno:DecrementSubLevels
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:IncrementSubLevels	.uno:IncrementSubLevels
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:MoveDown	.uno:MoveDown
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:MoveUp	.uno:MoveUp
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:MoveDownSubItems	.uno:MoveDownSubItems
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:MoveUpSubItems	.uno:MoveUpSubItems
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:InsertNeutralParagraph	.uno:InsertNeutralParagraph
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:NumberingStart	.uno:NumberingStart
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:ContinueNumbering	.uno:ContinueNumbering
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:JumpDownThisLevel	.uno:JumpDownThisLevel
+menuitem	.uno:FormatMenu > .uno:FormatBulletsMenu > .uno:JumpUpThisLevel	.uno:JumpUpThisLevel
+menuitem	.uno:FormatMenu > .uno:OutlineBullet	.uno:OutlineBullet
+menuitem	.uno:FormatMenu > .uno:ThemeDialog	.uno:ThemeDialog
+menuitem	.uno:FormatMenu > .uno:PageDialog	.uno:PageDialog
+menuitem	.uno:FormatMenu > .uno:TitlePageDialog	.uno:TitlePageDialog
+menuitem	.uno:FormatMenu > .uno:FormatAllNotes	.uno:FormatAllNotes
+menuitem	.uno:FormatMenu > .uno:RubyDialog	.uno:RubyDialog
+menuitem	.uno:FormatMenu > .uno:FormatColumns	.uno:FormatColumns
+menuitem	.uno:FormatMenu > .uno:Watermark	.uno:Watermark
+menuitem	.uno:FormatMenu > .uno:EditRegion	.uno:EditRegion
+menu	.uno:FormatMenu > .uno:FormatImageMenu	.uno:FormatImageMenu
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:Crop	.uno:Crop
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:ExternalEdit	.uno:ExternalEdit
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:ChangePicture	.uno:ChangePicture
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:CompressGraphic	.uno:CompressGraphic
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:SaveGraphic	.uno:SaveGraphic
+menu	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu	.uno:FormatImageFilterMenu
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterSepia	.uno:GraphicFilterSepia
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterSobel	.uno:GraphicFilterSobel
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterInvert	.uno:GraphicFilterInvert
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterMosaic	.uno:GraphicFilterMosaic
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterPopart	.uno:GraphicFilterPopart
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterPoster	.uno:GraphicFilterPoster
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterRelief	.uno:GraphicFilterRelief
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterRemoveNoise	.uno:GraphicFilterRemoveNoise
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterSharpen	.uno:GraphicFilterSharpen
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterSmooth	.uno:GraphicFilterSmooth
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:FormatImageFilterMenu > .uno:GraphicFilterSolarize	.uno:GraphicFilterSolarize
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:ColorSettings	.uno:ColorSettings
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:GraphicDialog	.uno:GraphicDialog
+menuitem	.uno:FormatMenu > .uno:FormatImageMenu > .uno:GraphicSizeCheck	.uno:GraphicSizeCheck
+menu	.uno:FormatMenu > .uno:FormatObjectMenu	.uno:FormatObjectMenu
+menuitem	.uno:FormatMenu > .uno:FormatObjectMenu > .uno:TransformDialog	.uno:TransformDialog
+menuitem	.uno:FormatMenu > .uno:FormatObjectMenu > .uno:FormatLine	.uno:FormatLine
+menuitem	.uno:FormatMenu > .uno:FormatObjectMenu > .uno:ConnectorAttributes	.uno:ConnectorAttributes
+menuitem	.uno:FormatMenu > .uno:FormatObjectMenu > .uno:FormatArea	.uno:FormatArea
+menuitem	.uno:FormatMenu > .uno:FormatObjectMenu > .uno:TextAttributes	.uno:TextAttributes
+menuitem	.uno:FormatMenu > .uno:FormatObjectMenu > .uno:FontWork	.uno:FontWork
+menu	.uno:FormatMenu > .uno:FormatFrameMenu	.uno:FormatFrameMenu
+menuitem	.uno:FormatMenu > .uno:FormatFrameMenu > .uno:ChainFrames	.uno:ChainFrames
+menuitem	.uno:FormatMenu > .uno:FormatFrameMenu > .uno:UnhainFrames	.uno:UnhainFrames
+menuitem	.uno:FormatMenu > .uno:FormatFrameMenu > .uno:FrameDialog	.uno:FrameDialog
+menuitem	.uno:FormatMenu > .uno:NameGroup	.uno:NameGroup
+menuitem	.uno:FormatMenu > .uno:ObjectTitleDescription	.uno:ObjectTitleDescription
+menuitem	.uno:FormatMenu > .uno:AnchorMenu	.uno:AnchorMenu
+menu	.uno:FormatMenu > .uno:WrapMenu	.uno:WrapMenu
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapOff	.uno:WrapOff
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapOn	.uno:WrapOn
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapIdeal	.uno:WrapIdeal
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapLeft	.uno:WrapLeft
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapRight	.uno:WrapRight
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapThrough	.uno:WrapThrough
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapThroughTransparencyToggle	.uno:WrapThroughTransparencyToggle
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapContour	.uno:WrapContour
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:ContourDialog	.uno:ContourDialog
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:WrapAnchorOnly	.uno:WrapAnchorOnly
+menuitem	.uno:FormatMenu > .uno:WrapMenu > .uno:TextWrap	.uno:TextWrap
+menu	.uno:FormatMenu > .uno:ArrangeMenu	.uno:ArrangeMenu
+menuitem	.uno:FormatMenu > .uno:ArrangeMenu > .uno:BringToFront	.uno:BringToFront
+menuitem	.uno:FormatMenu > .uno:ArrangeMenu > .uno:ObjectForwardOne	.uno:ObjectForwardOne
+menuitem	.uno:FormatMenu > .uno:ArrangeMenu > .uno:ObjectBackOne	.uno:ObjectBackOne
+menuitem	.uno:FormatMenu > .uno:ArrangeMenu > .uno:SendToBack	.uno:SendToBack
+menuitem	.uno:FormatMenu > .uno:ArrangeMenu > .uno:SetObjectToForeground	.uno:SetObjectToForeground
+menuitem	.uno:FormatMenu > .uno:ArrangeMenu > .uno:SetObjectToBackground	.uno:SetObjectToBackground
+menu	.uno:FormatMenu > .uno:RotateFlipMenu	.uno:RotateFlipMenu
+menuitem	.uno:FormatMenu > .uno:RotateFlipMenu > .uno:ToggleObjectRotateMode	.uno:ToggleObjectRotateMode
+menuitem	.uno:FormatMenu > .uno:RotateFlipMenu > .uno:RotateLeft	.uno:RotateLeft
+menuitem	.uno:FormatMenu > .uno:RotateFlipMenu > .uno:RotateRight	.uno:RotateRight
+menuitem	.uno:FormatMenu > .uno:RotateFlipMenu > .uno:Rotate180	.uno:Rotate180
+menuitem	.uno:FormatMenu > .uno:RotateFlipMenu > .uno:RotateReset	.uno:RotateReset
+menuitem	.uno:FormatMenu > .uno:RotateFlipMenu > .uno:FlipVertical	.uno:FlipVertical
+menuitem	.uno:FormatMenu > .uno:RotateFlipMenu > .uno:FlipHorizontal	.uno:FlipHorizontal
+menu	.uno:FormatMenu > .uno:GroupMenu	.uno:GroupMenu
+menuitem	.uno:FormatMenu > .uno:GroupMenu > .uno:FormatGroup	.uno:FormatGroup
+menuitem	.uno:FormatMenu > .uno:GroupMenu > .uno:FormatUngroup	.uno:FormatUngroup
+menuitem	.uno:FormatMenu > .uno:GroupMenu > .uno:EnterGroup	.uno:EnterGroup
+menuitem	.uno:FormatMenu > .uno:GroupMenu > .uno:LeaveGroup	.uno:LeaveGroup
+menu	.uno:FormatStylesMenu	.uno:FormatStylesMenu
+menuitem	.uno:FormatStylesMenu > .uno:TextBodyParaStyle	.uno:TextBodyParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:TitleParaStyle	.uno:TitleParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:SubtitleParaStyle	.uno:SubtitleParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:Heading1ParaStyle	.uno:Heading1ParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:Heading2ParaStyle	.uno:Heading2ParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:Heading3ParaStyle	.uno:Heading3ParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:QuoteParaStyle	.uno:QuoteParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:PreformattedParaStyle	.uno:PreformattedParaStyle
+menuitem	.uno:FormatStylesMenu > .uno:HorizontalLine	.uno:HorizontalLine
+menuitem	.uno:FormatStylesMenu > .uno:DefaultCharStyle	.uno:DefaultCharStyle
+menuitem	.uno:FormatStylesMenu > .uno:EmphasisCharStyle	.uno:EmphasisCharStyle
+menuitem	.uno:FormatStylesMenu > .uno:StrongEmphasisCharStyle	.uno:StrongEmphasisCharStyle
+menuitem	.uno:FormatStylesMenu > .uno:QuoteCharStyle	.uno:QuoteCharStyle
+menuitem	.uno:FormatStylesMenu > .uno:SourceCharStyle	.uno:SourceCharStyle
+menuitem	.uno:FormatStylesMenu > .uno:RemoveBullets	.uno:RemoveBullets
+menuitem	.uno:FormatStylesMenu > .uno:BulletListStyle	.uno:BulletListStyle
+menuitem	.uno:FormatStylesMenu > .uno:NumberListStyle	.uno:NumberListStyle
+menuitem	.uno:FormatStylesMenu > .uno:AlphaListStyle	.uno:AlphaListStyle
+menuitem	.uno:FormatStylesMenu > .uno:AlphaLowListStyle	.uno:AlphaLowListStyle
+menuitem	.uno:FormatStylesMenu > .uno:RomanListStyle	.uno:RomanListStyle
+menuitem	.uno:FormatStylesMenu > .uno:RomanLowListStyle	.uno:RomanLowListStyle
+menuitem	.uno:FormatStylesMenu > .uno:EditStyle	.uno:EditStyle
+menuitem	.uno:FormatStylesMenu > .uno:StyleUpdateByExample	.uno:StyleUpdateByExample
+menuitem	.uno:FormatStylesMenu > .uno:StyleNewByExample	.uno:StyleNewByExample
+menuitem	.uno:FormatStylesMenu > .uno:LoadStyles	.uno:LoadStyles
+menuitem	.uno:FormatStylesMenu > .uno:DesignerDialog	.uno:DesignerDialog
+menu	.uno:TableMenu	.uno:TableMenu
+menuitem	.uno:TableMenu > .uno:InsertTable	.uno:InsertTable
+menu	.uno:TableMenu > .uno:TableInsertMenu	.uno:TableInsertMenu
+menuitem	.uno:TableMenu > .uno:TableInsertMenu > .uno:InsertRowsBefore	.uno:InsertRowsBefore
+menuitem	.uno:TableMenu > .uno:TableInsertMenu > .uno:InsertRowsAfter	.uno:InsertRowsAfter
+menuitem	.uno:TableMenu > .uno:TableInsertMenu > .uno:InsertRowDialog	.uno:InsertRowDialog
+menuitem	.uno:TableMenu > .uno:TableInsertMenu > .uno:InsertColumnsBefore	.uno:InsertColumnsBefore
+menuitem	.uno:TableMenu > .uno:TableInsertMenu > .uno:InsertColumnsAfter	.uno:InsertColumnsAfter
+menuitem	.uno:TableMenu > .uno:TableInsertMenu > .uno:InsertColumnDialog	.uno:InsertColumnDialog
+menu	.uno:TableMenu > .uno:TableDeleteMenu	.uno:TableDeleteMenu
+menuitem	.uno:TableMenu > .uno:TableDeleteMenu > .uno:DeleteRows	.uno:DeleteRows
+menuitem	.uno:TableMenu > .uno:TableDeleteMenu > .uno:DeleteColumns	.uno:DeleteColumns
+menuitem	.uno:TableMenu > .uno:TableDeleteMenu > .uno:DeleteTable	.uno:DeleteTable
+menu	.uno:TableMenu > .uno:TableSelectMenu	.uno:TableSelectMenu
+menuitem	.uno:TableMenu > .uno:TableSelectMenu > .uno:EntireCell	.uno:EntireCell
+menuitem	.uno:TableMenu > .uno:TableSelectMenu > .uno:EntireRow	.uno:EntireRow
+menuitem	.uno:TableMenu > .uno:TableSelectMenu > .uno:EntireColumn	.uno:EntireColumn
+menuitem	.uno:TableMenu > .uno:TableSelectMenu > .uno:SelectTable	.uno:SelectTable
+menu	.uno:TableMenu > .uno:TableAutoFitMenu	.uno:TableAutoFitMenu
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:SetRowHeight	.uno:SetRowHeight
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:SetMinimalRowHeight	.uno:SetMinimalRowHeight
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:SetOptimalRowHeight	.uno:SetOptimalRowHeight
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:DistributeRows	.uno:DistributeRows
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:SetColumnWidth	.uno:SetColumnWidth
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:SetMinimalColumnWidth	.uno:SetMinimalColumnWidth
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:SetOptimalColumnWidth	.uno:SetOptimalColumnWidth
+menuitem	.uno:TableMenu > .uno:TableAutoFitMenu > .uno:DistributeColumns	.uno:DistributeColumns
+menuitem	.uno:TableMenu > .uno:MergeCells	.uno:MergeCells
+menuitem	.uno:TableMenu > .uno:SplitCell	.uno:SplitCell
+menuitem	.uno:TableMenu > .uno:MergeTable	.uno:MergeTable
+menuitem	.uno:TableMenu > .uno:SplitTable	.uno:SplitTable
+menuitem	.uno:TableMenu > .uno:Protect	.uno:Protect
+menuitem	.uno:TableMenu > .uno:UnsetCellsReadOnly	.uno:UnsetCellsReadOnly
+menuitem	.uno:TableMenu > .uno:AutoFormat	.uno:AutoFormat
+menuitem	.uno:TableMenu > .uno:TableNumberFormatDialog	.uno:TableNumberFormatDialog
+menuitem	.uno:TableMenu > .uno:TableNumberRecognition	.uno:TableNumberRecognition
+menuitem	.uno:TableMenu > .uno:HeadingRowsRepeat	.uno:HeadingRowsRepeat
+menuitem	.uno:TableMenu > .uno:RowSplit	.uno:RowSplit
+menu	.uno:TableMenu > .uno:TableConvertMenu	.uno:TableConvertMenu
+menuitem	.uno:TableMenu > .uno:TableConvertMenu > .uno:ConvertTextToTable	.uno:ConvertTextToTable
+menuitem	.uno:TableMenu > .uno:TableConvertMenu > .uno:ConvertTableToText	.uno:ConvertTableToText
+menuitem	.uno:TableMenu > .uno:InsertFormula	.uno:InsertFormula
+menuitem	.uno:TableMenu > .uno:TableSort	.uno:TableSort
+menuitem	.uno:TableMenu > .uno:TableDialog	.uno:TableDialog
+menu	.uno:FormatFormMenu	.uno:FormatFormMenu
+menuitem	.uno:FormatFormMenu > .uno:SwitchControlDesignMode	.uno:SwitchControlDesignMode
+menuitem	.uno:FormatFormMenu > .uno:UseWizards	.uno:UseWizards
+menuitem	.uno:FormatFormMenu > .uno:Label	.uno:Label
+menuitem	.uno:FormatFormMenu > .uno:Edit	.uno:Edit
+menuitem	.uno:FormatFormMenu > .uno:CheckBox	.uno:CheckBox
+menuitem	.uno:FormatFormMenu > .uno:RadioButton	.uno:RadioButton
+menuitem	.uno:FormatFormMenu > .uno:ListBox	.uno:ListBox
+menuitem	.uno:FormatFormMenu > .uno:ComboBox	.uno:ComboBox
+menuitem	.uno:FormatFormMenu > .uno:Pushbutton	.uno:Pushbutton
+menuitem	.uno:FormatFormMenu > .uno:Imagebutton	.uno:Imagebutton
+menuitem	.uno:FormatFormMenu > .uno:FormattedField	.uno:FormattedField
+menu	.uno:FormatFormMenu > .uno:FormMoreFieldsMenu	.uno:FormMoreFieldsMenu
+menuitem	.uno:FormatFormMenu > .uno:FormMoreFieldsMenu > .uno:DateField	.uno:DateField
+menuitem	.uno:FormatFormMenu > .uno:FormMoreFieldsMenu > .uno:TimeField	.uno:TimeField
+menuitem	.uno:FormatFormMenu > .uno:FormMoreFieldsMenu > .uno:NumericField	.uno:NumericField
+menuitem	.uno:FormatFormMenu > .uno:FormMoreFieldsMenu > .uno:CurrencyField	.uno:CurrencyField
+menuitem	.uno:FormatFormMenu > .uno:FormMoreFieldsMenu > .uno:PatternField	.uno:PatternField
+menuitem	.uno:FormatFormMenu > .uno:GroupBox	.uno:GroupBox
+menuitem	.uno:FormatFormMenu > .uno:ImageControl	.uno:ImageControl
+menuitem	.uno:FormatFormMenu > .uno:FileControl	.uno:FileControl
+menuitem	.uno:FormatFormMenu > .uno:Grid	.uno:Grid
+menuitem	.uno:FormatFormMenu > .uno:NavigationBar	.uno:NavigationBar
+menuitem	.uno:FormatFormMenu > .uno:ControlProperties	.uno:ControlProperties
+menuitem	.uno:FormatFormMenu > .uno:FormProperties	.uno:FormProperties
+menuitem	.uno:FormatFormMenu > .uno:ShowFmExplorer	.uno:ShowFmExplorer
+menuitem	.uno:FormatFormMenu > .uno:TabDialog	.uno:TabDialog
+menuitem	.uno:FormatFormMenu > .uno:OpenReadOnly	.uno:OpenReadOnly
+menuitem	.uno:FormatFormMenu > .uno:AutoControlFocus	.uno:AutoControlFocus
+menu	.uno:FormatFormMenu > .uno:ContentControlsMenu	.uno:ContentControlsMenu
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:InsertContentControl	.uno:InsertContentControl
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:InsertPlainTextContentControl	.uno:InsertPlainTextContentControl
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:InsertPictureContentControl	.uno:InsertPictureContentControl
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:InsertCheckboxContentControl	.uno:InsertCheckboxContentControl
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:InsertComboBoxContentControl	.uno:InsertComboBoxContentControl
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:InsertDropdownContentControl	.uno:InsertDropdownContentControl
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:InsertDateContentControl	.uno:InsertDateContentControl
+menuitem	.uno:FormatFormMenu > .uno:ContentControlsMenu > .uno:ContentControlProperties	.uno:ContentControlProperties
+menu	.uno:ToolsMenu	.uno:ToolsMenu
+menuitem	.uno:ToolsMenu > .uno:SpellingAndGrammarDialog	.uno:SpellingAndGrammarDialog
+menuitem	.uno:ToolsMenu > .uno:SpellOnline	.uno:SpellOnline
+menuitem	.uno:ToolsMenu > .uno:ThesaurusDialog	.uno:ThesaurusDialog
+menu	.uno:ToolsMenu > .uno:LanguageMenu	.uno:LanguageMenu
+menuitem	.uno:ToolsMenu > .uno:LanguageMenu > .uno:SetLanguageSelectionMenu	.uno:SetLanguageSelectionMenu
+menuitem	.uno:ToolsMenu > .uno:LanguageMenu > .uno:SetLanguageParagraphMenu	.uno:SetLanguageParagraphMenu
+menuitem	.uno:ToolsMenu > .uno:LanguageMenu > .uno:SetLanguageAllTextMenu	.uno:SetLanguageAllTextMenu
+menuitem	.uno:ToolsMenu > .uno:LanguageMenu > .uno:Hyphenate	.uno:Hyphenate
+menuitem	.uno:ToolsMenu > .uno:LanguageMenu > .uno:ChineseConversion	.uno:ChineseConversion
+menuitem	.uno:ToolsMenu > .uno:LanguageMenu > .uno:HangulHanjaConversion	.uno:HangulHanjaConversion
+menuitem	.uno:ToolsMenu > .uno:LanguageMenu > .uno:MoreDictionaries	.uno:MoreDictionaries
+menuitem	.uno:ToolsMenu > .uno:WordCountDialog	.uno:WordCountDialog
+menuitem	.uno:ToolsMenu > .uno:AccessibilityCheck	.uno:AccessibilityCheck
+menuitem	.uno:ToolsMenu > .uno:AccessibilityCheckOnline	.uno:AccessibilityCheckOnline
+menu	.uno:ToolsMenu > .uno:AutoFormatMenu	.uno:AutoFormatMenu
+menuitem	.uno:ToolsMenu > .uno:AutoFormatMenu > .uno:OnlineAutoFormat	.uno:OnlineAutoFormat
+menuitem	.uno:ToolsMenu > .uno:AutoFormatMenu > .uno:AutoFormatApply	.uno:AutoFormatApply
+menuitem	.uno:ToolsMenu > .uno:AutoFormatMenu > .uno:AutoFormatRedlineApply	.uno:AutoFormatRedlineApply
+menuitem	.uno:ToolsMenu > .uno:AutoFormatMenu > .uno:AutoCorrectDlg	.uno:AutoCorrectDlg
+menuitem	.uno:ToolsMenu > .uno:EditGlossary	.uno:EditGlossary
+menuitem	.uno:ToolsMenu > .uno:ImageMapDialog	.uno:ImageMapDialog
+menuitem	.uno:ToolsMenu > .uno:RedactDoc	.uno:RedactDoc
+menuitem	.uno:ToolsMenu > .uno:AutoRedactDoc	.uno:AutoRedactDoc
+menuitem	.uno:ToolsMenu > .uno:ChapterNumberingDialog	.uno:ChapterNumberingDialog
+menuitem	.uno:ToolsMenu > .uno:LineNumberingDialog	.uno:LineNumberingDialog
+menuitem	.uno:ToolsMenu > .uno:FootnoteDialog	.uno:FootnoteDialog
+menuitem	.uno:ToolsMenu > .uno:MailMergeWizard	.uno:MailMergeWizard
+menuitem	.uno:ToolsMenu > .uno:BibliographyComponent	.uno:BibliographyComponent
+menuitem	.uno:ToolsMenu > .uno:AddressBookSource	.uno:AddressBookSource
+menu	.uno:ToolsMenu > .uno:UpdateMenu	.uno:UpdateMenu
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:UpdateAll	.uno:UpdateAll
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:Repaginate	.uno:Repaginate
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:UpdateSelectedField	.uno:UpdateSelectedField
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:ConvertSelectedField	.uno:ConvertSelectedField
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:UpdateFields?UnlockSoftFixed:bool=1	.uno:UpdateFields?UnlockSoftFixed:bool=1
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:UpdateAllIndexes	.uno:UpdateAllIndexes
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:UpdateCurIndex	.uno:UpdateCurIndex
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:UpdateAllLinks	.uno:UpdateAllLinks
+menuitem	.uno:ToolsMenu > .uno:UpdateMenu > .uno:UpdateCharts	.uno:UpdateCharts
+menu	.uno:ToolsMenu > .uno:ProtectMenu	.uno:ProtectMenu
+menuitem	.uno:ToolsMenu > .uno:ProtectMenu > .uno:ProtectFields	.uno:ProtectFields
+menuitem	.uno:ToolsMenu > .uno:ProtectMenu > .uno:ProtectBookmarks	.uno:ProtectBookmarks
+menuitem	.uno:ToolsMenu > .uno:CalculateSel	.uno:CalculateSel
+menuitem	.uno:ToolsMenu > .uno:SortDialog	.uno:SortDialog
+menu	.uno:ToolsMenu > .uno:MacrosMenu	.uno:MacrosMenu
+menuitem	.uno:ToolsMenu > .uno:MacrosMenu > .uno:MacroManager	.uno:MacroManager
+menuitem	.uno:ToolsMenu > .uno:MacrosMenu > .uno:MacroRecorder	.uno:MacroRecorder
+menuitem	.uno:ToolsMenu > .uno:MacrosMenu > .uno:RunMacro	.uno:RunMacro
+menuitem	.uno:ToolsMenu > .uno:MacrosMenu > .uno:BasicIDEAppear	.uno:BasicIDEAppear
+menuitem	.uno:ToolsMenu > .uno:MacrosMenu > .uno:ScriptOrganizer	.uno:ScriptOrganizer
+menuitem	.uno:ToolsMenu > .uno:MacrosMenu > .uno:MacroSignature	.uno:MacroSignature
+menuitem	.uno:ToolsMenu > .uno:MacrosMenu > .uno:MacroOrganizer?TabId:short=1	.uno:MacroOrganizer?TabId:short=1
+menuitem	.uno:ToolsMenu > .uno:DevelopmentToolsDockingWindow	.uno:DevelopmentToolsDockingWindow
+menuitem	.uno:ToolsMenu > .uno:OpenXMLFilterSettings	.uno:OpenXMLFilterSettings
+menuitem	.uno:ToolsMenu > .uno:ExtensionManager	.uno:ExtensionManager
+menuitem	.uno:ToolsMenu > .uno:ConfigureDialog	.uno:ConfigureDialog
+menuitem	.uno:ToolsMenu > .uno:OptionsTreeDialog	.uno:OptionsTreeDialog
+menu	.uno:WindowList	.uno:WindowList
+menuitem	.uno:WindowList > .uno:NewWindow	.uno:NewWindow
+menuitem	.uno:WindowList > .uno:CloseWin	.uno:CloseWin
+menu	.uno:HelpMenu	.uno:HelpMenu
+menuitem	.uno:HelpMenu > .uno:HelpIndex	.uno:HelpIndex
+menuitem	.uno:HelpMenu > .uno:ExtendedHelp	.uno:ExtendedHelp
+menuitem	.uno:HelpMenu > .uno:Documentation	.uno:Documentation
+menuitem	.uno:HelpMenu > .uno:TipOfTheDay	.uno:TipOfTheDay
+menuitem	.uno:HelpMenu > .uno:CommandPopup	.uno:CommandPopup
+menuitem	.uno:HelpMenu > .uno:QuestionAnswers	.uno:QuestionAnswers
+menuitem	.uno:HelpMenu > .uno:SafeMode	.uno:SafeMode
+menuitem	.uno:HelpMenu > .uno:GetInvolved	.uno:GetInvolved
+menuitem	.uno:HelpMenu > .uno:Donation	.uno:Donation
+menuitem	.uno:HelpMenu > .uno:ShowLicense	.uno:ShowLicense
+menuitem	.uno:HelpMenu > .uno:About	.uno:About
