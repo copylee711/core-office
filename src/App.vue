@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CloudDraft from "./CloudDraft.vue"
 import {positions as numberPositions} from "./pageNumbers"
 import { computed, nextTick, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import {
@@ -1971,7 +1972,7 @@ async function action(k: string, arg = '') {
   if (k === '复制幻灯片' && ppt.value) return duplicateCurrentSlide()
   if (k === '新幻灯片' && ppt.value) return addNewSlide()
   if (k === '查找' || k === '替换') openSearch()
-  if (k === '团队') location.assign('/t/' + team.value)
+  if (k === '团队') location.assign(team.value.startsWith('drive:') ? '/' : '/t/' + team.value)
   if (k === '打印') window.print()
   if (k === '标尺') ruler.value = !ruler.value
   if (k === '还原') setZoom(100)
@@ -2349,7 +2350,8 @@ const rightRailButtons = computed(() =>
       <button class="filename" title="重命名" :disabled="readonly" @click="rename">
         {{ get('name') || 'Untitled' }}
       </button>
-      <button class="sync-icon" :title="'团队草稿 r' + state.content" @click="save">
+      <CloudDraft v-if="team.startsWith('drive:')" />
+      <button v-else class="sync-icon" :title="'团队草稿 r' + state.content" @click="save">
         <CloudCheck v-if="online && !pending" /><Cloud v-else /><span role="status">{{ saved }}</span>
       </button>
       <div class="tool-search" @focusout="leaveSearch">

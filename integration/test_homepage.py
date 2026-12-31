@@ -65,3 +65,85 @@ def test_handoff(people):  # noqa: F811
         assert not db.execute(
             "SELECT * FROM office_events WHERE doc=?", (doc,)
         ).fetchone()
+
+
+@pytest.mark.parametrize("fmt", ["docx", "xlsx", "pptx"])
+def test_drive(people, fmt):  # noqa: F811
+    from test_drive import put_file
+    from test_teams import put_team
+
+    from office import word
+    from office.cloud_files import export_file, import_file
+
+    app, settings, (owner, oh), (member, _mh), (viewer, vh) = people
+    settings.core_office = True
+    install_homepage(app)
+    vals = {
+        "body": "示例",
+        "A1": "示例",
+        "sheets": '[{"id":"s1","name":"Sheet1"}]',
+        "slides": "1",
+        "title:1": "示例",
+    }
+    blob = export_file(vals, fmt)
+    path = "/sample." + fmt
+    put_file(owner, oh, path, blob, part=len(blob))
+    url = "/api/drive/office"
+    assert owner.post(url, json={"path": path}).status_code == 403
+    res = owner.post(url, json={"path": path}, headers=oh)
+    assert res.status_code == 200, res.text
+    key = res.json()["id"]
+    endpoint = "/api/office/ws/" + key
+    with connect(owner, endpoint) as ws:
+        initial = ws.receive_json()
+        assert initial["actor"]["role"] == "owner"
+        field = {"docx": "body", "xlsx": "A1", "pptx": "title:1"}[fmt]
+        assert initial["state"]["values"][field] == "示例"
+        ws.send_json(
+            {
+                "epoch": 1,
+                "kind": "set",
+                "target": field,
+                "value": "修改后",
+                "op": "updatefile",
+                **(
+                    {"rich": word.encode(word.plain("修改后"))} if fmt == "docx" else {}
+                ),
+                "base": 0,
+            }
+        )
+        msg = ws.receive_json()
+        while msg["type"] in ("sync", "presence"):
+            msg = ws.receive_json()
+        assert msg["type"] == "ack", msg
+    with connect(member, endpoint) as ws, pytest.raises(WebSocketDisconnect):
+        ws.receive_json()
+    assert owner.post(url, json={"path": path}, headers=oh).json()["id"] == key
+    api = "/api/office/drive/" + key
+    assert (
+        owner.post(api, headers=oh, json={"action": "copy", "seq": 0}).status_code
+        == 409
+    )
+    res = owner.post(api, headers=oh, json={"action": "copy", "seq": 1})
+    assert res.status_code == 200, res.text
+    saved = owner.get(
+        "/api/drive/download", params={"path": "/" + res.json()["name"]}
+    ).content
+    assert import_file(saved, fmt)[0][field] == "修改后"
+    assert owner.get("/api/drive/download", params={"path": path}).content == blob
+    team = create_team(owner, oh)
+    invite(owner, oh, team, READER, "view")
+    put_team(owner, oh, team["id"], path, blob)
+    doc = viewer.post(
+        url + "?team=" + team["id"], json={"path": path}, headers=vh
+    ).json()["id"]
+    with connect(viewer, "/api/office/ws/" + doc) as ws:
+        assert ws.receive_json()["actor"]["role"] == "view"
+    assert (
+        viewer.post(
+            "/api/office/drive/" + doc, headers=vh, json={"action": "copy", "seq": 0}
+        ).status_code
+        == 403
+    )
+    assert owner.post(api, headers=oh, json={"action": "discard"}).status_code == 200
+    assert owner.post(api, headers=oh, json={"action": "info"}).status_code == 404

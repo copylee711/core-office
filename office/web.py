@@ -349,6 +349,8 @@ def install_homepage(app):
     from app.teams import database, require
     from fastapi import Depends, Request
 
+    from .cloud import PREFIX, authorize_drive, install_cloud
+
     settings = app.state.settings
     store = Store(settings.db_path)
     # Remains active when the optional UI is switched off.
@@ -356,6 +358,7 @@ def install_homepage(app):
         db.execute("""
         CREATE TRIGGER IF NOT EXISTS office_team_cleanup AFTER DELETE ON team
         BEGIN
+          DELETE FROM office_imports WHERE doc IN (SELECT id FROM office_docs WHERE team=OLD.id);
           DELETE FROM office_events WHERE doc IN (SELECT id FROM office_docs WHERE team=OLD.id);
           DELETE FROM office_versions WHERE doc IN (SELECT id FROM office_docs WHERE team=OLD.id);
           DELETE FROM office_docs WHERE team=OLD.id;
@@ -366,6 +369,8 @@ def install_homepage(app):
         token = ws.cookies.get(USER_COOKIE, "")
 
         def authorize(db, team):
+            if team.startswith(PREFIX):
+                return authorize_drive(db, team, token, authorize)
             row = db.execute(
                 """SELECT u.id,u.name,t.user_id,m.role,m.created_at
               FROM user_session s JOIN user u ON u.id=s.user_id
@@ -387,6 +392,7 @@ def install_homepage(app):
 
         return authorize
 
+    install_cloud(app, store, identity)
     mount(
         app,
         store,
