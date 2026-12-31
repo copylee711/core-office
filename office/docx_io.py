@@ -9,6 +9,7 @@ from zipfile import ZipFile
 from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
+from docx.enum.text import WD_LINE_SPACING as LineRule
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -45,6 +46,7 @@ MARGINS = {
 }
 SPACING = {
     "indent": "left_indent",
+    "rightIndent": "right_indent",
     "first": "first_line_indent",
     "before": "space_before",
     "after": "space_after",
@@ -214,14 +216,43 @@ def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
             attrs[k] = str(
                 min(999, max(-999 if k == "first" else 0, round(length.pt * 4 / 3)))
             )
-    if isinstance(fmt.line_spacing, float):
-        attrs["line"] = f"{min(4, max(0.8, round(fmt.line_spacing, 2))):g}"
+    if fmt.line_spacing_rule in (LineRule.AT_LEAST, LineRule.EXACTLY) and hasattr(
+        fmt.line_spacing, "pt"
+    ):
+        pt_val = round(min(120.0, max(6.0, fmt.line_spacing.pt)) * 2) / 2
+        attrs["lineRule"] = (
+            "atLeast" if fmt.line_spacing_rule == LineRule.AT_LEAST else "exact"
+        )
+        attrs["line"] = f"{pt_val:g}"
+    elif isinstance(fmt.line_spacing, float):
+        attrs["line"] = f"{min(6.0, max(0.5, round(fmt.line_spacing, 2))):g}"
     elif fmt.line_spacing:
         warnings.add("固定行距使用默认行距")
     elif p.style and isinstance(p.style.paragraph_format.line_spacing, float):
         inherited = p.style.paragraph_format.line_spacing
         if inherited != 1.5 and style == "Normal":
-            attrs["line"] = f"{min(4, max(0.8, round(inherited, 2))):g}"
+            attrs["line"] = f"{min(6.0, max(0.5, round(inherited, 2))):g}"
+    ctx_el = p._p.find(qn("w:pPr") + "/" + qn("w:contextualSpacing"))
+    if ctx_el is not None:
+        cval = ctx_el.get(qn("w:val"), "1")
+        attrs["contextual"] = "0" if cval in ("0", "false") else "1"
+    tab_els = p._p.findall(qn("w:pPr") + "/" + qn("w:tabs") + "/" + qn("w:tab"))
+    if tab_els:
+        parsed_tabs = []
+        for tab in tab_els[:12]:
+            tval = tab.get(qn("w:val"), "left")
+            if tval not in ("left", "center", "right", "decimal"):
+                continue
+            pos_raw = tab.get(qn("w:pos"), "")
+            if not pos_raw.isdigit():
+                continue
+            px = max(16, min(900, round(int(pos_raw) / 15)))
+            ldr = tab.get(qn("w:leader"), "none")
+            if ldr not in ("none", "dot", "dash", "line"):
+                ldr = "none"
+            parsed_tabs.append(f"{px}:{tval}:{ldr}")
+        if parsed_tabs:
+            attrs["tabs"] = ";".join(parsed_tabs)
     blocks = [{**attrs, "runs": []}]
 
     def append_run(node, extra_marks=None):
@@ -232,6 +263,11 @@ def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
         for el in node:
             if el.tag == qn("w:br") and el.get(qn("w:type")) == "page":
                 blocks.append({**attrs, "break": "1", "runs": []})
+            elif el.tag == qn("w:br") and el.get(qn("w:type")) == "column":
+                if not blocks[-1]["runs"]:
+                    blocks[-1]["colBreak"] = "1"
+                else:
+                    blocks.append({**attrs, "colBreak": "1", "runs": []})
             elif el.tag == qn("w:drawing"):
                 try:
                     image_id = el.xpath(".//a:blip/@r:embed")[0]
@@ -513,9 +549,34 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
             warnings.add("异常页边距已恢复为标准页面设置")
             page = PAGE.copy()
         sec0 = doc.sections[0]
-        cols_attr = sec0._sectPr.xpath("./w:cols/@w:num")
-        if cols_attr and cols_attr[0] in ("2", "3"):
-            page["cols"] = str(cols_attr[0])
+        cols_el = sec0._sectPr.find(qn("w:cols"))
+        if cols_el is not None:
+            num_val = cols_el.get(qn("w:num"), "")
+            eq_val = cols_el.get(qn("w:equalWidth"), "1")
+            col_children = cols_el.findall(qn("w:col"))
+            if eq_val in ("0", "false") and len(col_children) == 2:
+                w1 = int(col_children[0].get(qn("w:w"), "0") or "0")
+                w2 = int(col_children[1].get(qn("w:w"), "0") or "0")
+                if w1 and w2 and w1 < w2:
+                    page["cols"] = "left"
+                elif w1 and w2 and w1 > w2:
+                    page["cols"] = "right"
+                else:
+                    page["cols"] = "2"
+            elif num_val in ("2", "3"):
+                page["cols"] = str(num_val)
+            sp_val = cols_el.get(qn("w:space"), "")
+            if sp_val.isdigit():
+                gap_px = round(int(sp_val) / 15)
+                if 12 <= gap_px <= 120 and gap_px != 28 and page.get("cols"):
+                    page["colGap"] = str(gap_px)
+            if cols_el.get(qn("w:sep")) in ("1", "true"):
+                page["colRule"] = "1"
+        dts = doc.settings.element.find(qn("w:defaultTabStop"))
+        if dts is not None and (dts.get(qn("w:val")) or "").isdigit():
+            ts_px = round(int(dts.get(qn("w:val"))) / 15)
+            if 16 <= ts_px <= 240 and ts_px != 48:
+                page["tabStop"] = str(ts_px)
         for path in sec0.header._element.iter(VML + "textpath"):
             text = path.get("string")
             if text:
@@ -987,8 +1048,38 @@ def _write(p, block, num_id=None, block_revs=None, rev_counter=None, paper=None)
             setattr(pf, attr, block[key] == "1")
     if block.get("break"):
         pf.page_break_before = True
+    if block.get("colBreak"):
+        r_br = OxmlElement("w:r")
+        br = OxmlElement("w:br")
+        br.set(qn("w:type"), "column")
+        r_br.append(br)
+        p._p.append(r_br)
     if "line" in block:
-        pf.line_spacing = float(block["line"])
+        rule = block.get("lineRule", "auto")
+        if rule == "atLeast":
+            pf.line_spacing_rule = LineRule.AT_LEAST
+            pf.line_spacing = Pt(float(block["line"]))
+        elif rule == "exact":
+            pf.line_spacing_rule = LineRule.EXACTLY
+            pf.line_spacing = Pt(float(block["line"]))
+        else:
+            pf.line_spacing = float(block["line"])
+    if "contextual" in block:
+        ctx = OxmlElement("w:contextualSpacing")
+        if block["contextual"] == "0":
+            ctx.set(qn("w:val"), "0")
+        p._p.get_or_add_pPr().append(ctx)
+    if block.get("tabs"):
+        tabs_el = OxmlElement("w:tabs")
+        for stop in block["tabs"].split(";"):
+            pos_px, t_align, t_leader = stop.split(":")
+            tab_el = OxmlElement("w:tab")
+            tab_el.set(qn("w:val"), t_align)
+            if t_leader != "none":
+                tab_el.set(qn("w:leader"), t_leader)
+            tab_el.set(qn("w:pos"), str(int(pos_px) * 15))
+            tabs_el.append(tab_el)
+        p._p.get_or_add_pPr().append(tabs_el)
     for k, key in SPACING.items():
         if k in block:
             setattr(pf, key, Pt(int(block[k]) * 0.75))
@@ -1079,13 +1170,34 @@ def write_docx(model, revisions=None):
         section.orientation = WD_ORIENT.LANDSCAPE
     for k, key in MARGINS.items():
         setattr(section, key, Pt(page[k] * 0.75))
-    if page.get("cols") in ("2", "3"):
+    if page.get("cols") in ("2", "3", "left", "right"):
         cols_el = section._sectPr.find(qn("w:cols"))
         if cols_el is None:
             cols_el = OxmlElement("w:cols")
             section._sectPr.append(cols_el)
-        cols_el.set(qn("w:num"), page["cols"])
-        cols_el.set(qn("w:space"), "425")
+        gap_dxa = int(page.get("colGap") or 28) * 15
+        cols_el.set(qn("w:space"), str(gap_dxa))
+        if page.get("colRule") == "1":
+            cols_el.set(qn("w:sep"), "1")
+        if page["cols"] in ("left", "right"):
+            cols_el.set(qn("w:num"), "2")
+            cols_el.set(qn("w:equalWidth"), "0")
+            usable = max(3600, round((page["w"] - page["left"] - page["right"]) * 15) - gap_dxa)
+            narrow = usable // 3
+            wide = usable - narrow
+            for w_val in (narrow, wide) if page["cols"] == "left" else (wide, narrow):
+                c_el = OxmlElement("w:col")
+                c_el.set(qn("w:w"), str(w_val))
+                c_el.set(qn("w:space"), str(gap_dxa))
+                cols_el.append(c_el)
+        else:
+            cols_el.set(qn("w:num"), page["cols"])
+    if page.get("tabStop"):
+        dts = doc.settings.element.find(qn("w:defaultTabStop"))
+        if dts is None:
+            dts = OxmlElement("w:defaultTabStop")
+            doc.settings.element.append(dts)
+        dts.set(qn("w:val"), str(int(page["tabStop"]) * 15))
     if page.get("bg"):
         background = OxmlElement("w:background")
         background.set(qn("w:color"), page["bg"][1:])

@@ -922,8 +922,19 @@ function stepDecimal(delta: number) {
             <option value="1">1 栏</option>
             <option value="2">2 栏</option>
             <option value="3">3 栏</option>
+            <option value="left">偏左两栏</option>
+            <option value="right">偏右两栏</option>
           </select></label
         >
+        <button
+          v-if="word.layout.cols && word.layout.cols !== '1'"
+          class="cmd"
+          :class="{ on: word.layout.colRule === '1' }"
+          :disabled="!active"
+          @click="word.run('pageProp', 'colRule=' + (word.layout.colRule === '1' ? '' : '1'))"
+        >
+          分隔线
+        </button>
         <label
           >大小
           <select
@@ -933,19 +944,32 @@ function stepDecimal(delta: number) {
                 ? 'A3'
                 : word.layout.w === 559
                   ? 'A5'
-                  : word.layout.w === 816
-                    ? 'Letter'
-                    : word.layout.w === 665
-                      ? 'B5'
-                      : 'A4'
+                  : word.layout.w === 816 && word.layout.h === 1344
+                    ? 'Legal'
+                    : word.layout.w === 816
+                      ? 'Letter'
+                      : word.layout.w === 696
+                        ? 'Executive'
+                        : word.layout.w === 665
+                          ? 'B5'
+                          : word.layout.w === 794 && word.layout.h === 1123
+                            ? 'A4'
+                            : 'custom'
             "
-            @change="set('paper', ($event.target as HTMLSelectElement).value)"
+            @change="
+              ($event.target as HTMLSelectElement).value === 'custom'
+                ? (panel = '页面属性')
+                : set('paper', ($event.target as HTMLSelectElement).value)
+            "
           >
             <option value="A4">A4</option>
             <option value="A3">A3</option>
             <option value="A5">A5</option>
             <option value="Letter">Letter</option>
+            <option value="Legal">Legal</option>
+            <option value="Executive">Executive</option>
             <option value="B5">B5</option>
+            <option value="custom">自定义…</option>
           </select></label
         >
         <button class="cmd" :disabled="!active" @click="toggleMenu('breaks', $event)">
@@ -961,6 +985,27 @@ function stepDecimal(delta: number) {
               set(
                 'indent',
                 String(Number(($event.target as HTMLSelectElement).value) - Number(prop('indent') || 0)),
+              )
+            "
+          >
+            <option value="0">0 字符</option>
+            <option value="24">2 字符</option>
+            <option value="48">4 字符</option>
+            <option value="72">6 字符</option>
+          </select></label
+        >
+        <label
+          >右缩进
+          <select
+            :disabled="!active"
+            aria-label="右缩进"
+            :value="prop('rightIndent') || '0'"
+            @change="
+              set(
+                'rightIndent',
+                ($event.target as HTMLSelectElement).value === '0'
+                  ? ''
+                  : ($event.target as HTMLSelectElement).value,
               )
             "
           >
@@ -1006,6 +1051,7 @@ function stepDecimal(delta: number) {
         >
         <button class="cmd" @click="panel = '页面属性'"><Palette />页面设置</button>
         <button class="cmd" @click="word.run('paragraph')"><SlidersHorizontal />段落选项</button>
+        <button class="cmd" :disabled="!active" @click="word.run('tabs')">制表位</button>
       </template>
       <template v-else-if="sheet">
         <button class="cmd" :class="{ on: excelState?.gridlines }" @click="emit('action', 'toggleGridlines')">
@@ -1631,6 +1677,7 @@ function stepDecimal(delta: number) {
     <div v-else-if="menu === 'breaks'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">分隔符</div>
       <button @click="(word.run('pageBreak'), (menu = ''))">插入分页符 (Ctrl+Enter)</button>
+      <button @click="(word.run('colBreak'), (menu = ''))">插入分栏符</button>
       <button @click="(set('break', prop('break') ? '' : '1'), (menu = ''))">
         {{ prop('break') ? '取消段前分页' : '设置段前分页' }}
       </button>

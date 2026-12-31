@@ -18,6 +18,9 @@ export type Layout = Partial<Record<'h1'|'h2'|'h3'|'h4'|'h5'|'h6',string>> & {
   watermark?: string
   bg?: string
   cols?: string
+  colGap?: string
+  colRule?: string
+  tabStop?: string
 }
 export type WordModel = { page: Layout; blocks: Block[] }
 // Symmetric presets in CSS pixels at 96 dpi. Existing documents keep their stored layout.
@@ -48,14 +51,19 @@ const paraAttrs = [
   'list',
   'listStyle',
   'break',
+  'colBreak',
   'keepNext',
   'keepLines',
   'widow',
   'indent',
+  'rightIndent',
   'first',
+  'lineRule',
   'line',
   'before',
   'after',
+  'contextual',
+  'tabs',
   'shading',
   'border',
 ]
@@ -74,11 +82,16 @@ const paraValue: Record<string, RegExp> = {
   list: /^(number|bullet)$/,
   listStyle: /^(disc|circle|square|decimal|alpha|roman|cjk)$/,
   break: /^1$/,
+  colBreak: /^1$/,
   keepNext: /^[01]$/,
   keepLines: /^[01]$/,
   widow: /^[01]$/,
+  rightIndent: /^\d{1,3}$/,
   first: /^-?\d{1,3}$/,
-  line: /^(?:[1-4](?:\.\d{1,2})?|0\.\d+)$/,
+  lineRule: /^(auto|atLeast|exact)$/,
+  line: /^(?:[1-9]\d{0,2}(?:\.\d{1,2})?|0\.\d+)$/,
+  contextual: /^[01]$/,
+  tabs: /^[^\x00-\x1f]{1,300}$/,
   shading: markValue.fill,
   border: /^(bottom|box|left)$/,
 }
@@ -148,14 +161,20 @@ const paragraph: NodeSpec = {
   ],
   toDOM(node) {
     const a = node.attrs
+    const lineCss =
+      a.line &&
+      'line-height:' + (a.lineRule === 'exact' || a.lineRule === 'atLeast' ? a.line + 'pt' : a.line)
+    const tabPx = a.tabs ? Number(String(a.tabs).split(':')[0]) || 0 : 0
     const css = [
       a.align && 'text-align:' + a.align,
       a.indent && 'padding-left:' + a.indent + 'px',
+      a.rightIndent && 'padding-right:' + a.rightIndent + 'px',
       a.first && 'text-indent:' + a.first + 'px',
-      a.line && 'line-height:' + a.line,
+      lineCss,
       a.before && 'padding-top:' + a.before + 'px',
       a.after && 'padding-bottom:' + a.after + 'px',
       a.shading && 'background-color:' + a.shading,
+      tabPx > 0 && 'tab-size:' + Math.max(2, Math.round(tabPx / 8)),
     ]
       .filter(Boolean)
       .join(';')
@@ -168,6 +187,7 @@ const paragraph: NodeSpec = {
           a.list,
           a.listStyle ? 'ls-' + a.listStyle : '',
           a.break ? 'manual-break' : '',
+          a.colBreak ? 'col-break' : '',
           a.border ? 'bdr-' + a.border : '',
         ]
           .filter(Boolean)
@@ -450,7 +470,7 @@ export function toModel(doc: PMNode, page: Layout): WordModel {
     left: page.left,
     right: page.right,
   }
-  for (const k of ['h1','h2','h3','h4','h5','h6','header', 'footer', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols'] as const)
+  for (const k of ['h1','h2','h3','h4','h5','h6','header', 'footer', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols', 'colGap', 'colRule', 'tabStop'] as const)
     if (page[k]) pg[k] = page[k]
   return { blocks, page: pg }
 }

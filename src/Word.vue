@@ -69,6 +69,7 @@ import {
   Scaling,
 } from '@lucide/vue'
 import ParagraphDialog from './ParagraphDialog.vue'
+import TabsDialog from './TabsDialog.vue'
 import FontDialog from './FontDialog.vue'
 import SplitCellDialog from './SplitCellDialog.vue'
 import DeleteCellDialog, { type DeleteCellAction } from './DeleteCellDialog.vue'
@@ -96,6 +97,7 @@ const ctxMenu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
 const tableHandle = ref<{ top: number; left: number } | null>(null)
 const splitDialog = ref<{ defaultCols: number; defaultRows: number; maxCols: number } | null>(null)
 const deleteCellDialog = ref(false)
+const tabsOpen = ref(false)
 type PicOverlay = {
   pos: number
   left: number
@@ -325,6 +327,7 @@ const pageStyle = computed(() => ({
   '--right': (rulerDrag.value?.side === 'right' ? rulerDrag.value.current : page.value.right) + 'px',
   '--top': page.value.top + 'px',
   '--bottom': page.value.bottom + 'px',
+  '--col-gap': (page.value.colGap || '28') + 'px',
   '--pages': word.pages,
 }))
 const preview = ref<{ model: WordModel; warnings: string[]; base: number; epoch: number; hash: string }>()
@@ -1176,10 +1179,15 @@ function format(k: string, v: string) {
           style: '',
           list: '',
           indent: '',
+          rightIndent: '',
           first: '',
+          lineRule: '',
           line: '',
           before: '',
           after: '',
+          contextual: '',
+          tabs: '',
+          colBreak: '',
           shading: '',
           border: '',
         }
@@ -1269,6 +1277,39 @@ function insertBreak() {
   const pos = tr.selection.$from.before()
   tr.setNodeMarkup(pos, undefined, { ...tr.selection.$from.parent.attrs, break: '1' })
   view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
+  view.focus()
+}
+function insertColBreak() {
+  const s = view.state
+  if (s.selection.$from.depth > 1) {
+    error.value = '请在表格外插入分栏符'
+    return
+  }
+  const tr = s.tr.deleteSelection()
+  if (tr.selection.$from.parentOffset > 0) tr.split(tr.selection.from)
+  const pos = tr.selection.$from.before()
+  tr.setNodeMarkup(pos, undefined, { ...tr.selection.$from.parent.attrs, colBreak: '1' })
+  view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
+  view.focus()
+}
+function applyTabs(encoded: string, defaultStopPx: number) {
+  tabsOpen.value = false
+  if (readonly.value || !view || view.isDestroyed) return
+  if (defaultStopPx && defaultStopPx !== 48) word.layout.tabStop = String(defaultStopPx)
+  else delete word.layout.tabStop
+  const s = view.state
+  const tr = s.tr
+  s.doc.nodesBetween(s.selection.from, s.selection.to, (node, pos) => {
+    if (!node.isTextblock) return
+    if ((node.attrs.tabs || '') !== encoded) {
+      tr.setNodeMarkup(pos, undefined, { ...node.attrs, tabs: encoded })
+    }
+  })
+  if (tr.docChanged) {
+    view.dispatch(tr.setMeta('immediate', true))
+  } else {
+    saveLocal(true)
+  }
   view.focus()
 }
 function makeRow(cols: number) {
@@ -2468,6 +2509,39 @@ async function run(k: string, v = '') {
     openParagraph()
     return
   }
+  if (k === 'tabs') {
+    if (!readonly.value) {
+      hideMini()
+      tabsOpen.value = true
+    }
+    return
+  }
+  if (k === 'colBreak') {
+    if (!readonly.value) insertColBreak()
+    return
+  }
+  if (k === 'customPaper') {
+    if (readonly.value) return
+    const [pw, ph] = v.split(',').map(Number)
+    if (Number.isFinite(pw) && Number.isFinite(ph) && pw >= 360 && pw <= 2400 && ph >= 400 && ph <= 2400) {
+      const p = word.layout
+      p.w = Math.round(pw)
+      p.h = Math.round(ph)
+      if (p.w - p.left - p.right < 200) {
+        const m = Math.max(16, Math.floor((p.w - 200) / 2))
+        p.left = m
+        p.right = m
+      }
+      if (p.h - p.top - p.bottom < 240) {
+        const m = Math.max(16, Math.floor((p.h - 240) / 2))
+        p.top = m
+        p.bottom = m
+      }
+      saveLocal(true)
+      nextTick(layout)
+    }
+    return
+  }
   if (k === 'fontDialog') {
     openFontDialog()
     return
@@ -2852,12 +2926,25 @@ async function run(k: string, v = '') {
   }
   if (k === 'pageProp') {
     const eq = v.indexOf('=')
-    const pk = v.slice(0, eq) as 'header' | 'footer' | 'pageNum' | 'watermark' | 'bg' | 'cols'
+    const pk = v.slice(0, eq) as
+      | 'header'
+      | 'footer'
+      | 'pageNum'
+      | 'watermark'
+      | 'bg'
+      | 'cols'
+      | 'colGap'
+      | 'colRule'
+      | 'tabStop'
     const pv = v.slice(eq + 1)
     if (pv && !(pk === 'cols' && pv === '1')) word.layout[pk] = pv
     else delete word.layout[pk]
+    if (pk === 'cols' && (!pv || pv === '1')) {
+      delete word.layout.colRule
+      delete word.layout.colGap
+    }
     if(pk==='pageNum' && !pv) delete word.layout.pageTotal
-    saveLocal(pk === 'pageNum' || pk === 'bg' || pk === 'cols')
+    saveLocal(['pageNum', 'bg', 'cols', 'colGap', 'colRule', 'tabStop'].includes(pk))
     nextTick(layout)
     return
   }
@@ -3028,6 +3115,8 @@ async function run(k: string, v = '') {
         A3: [1123, 1587],
         A5: [559, 794],
         Letter: [816, 1056],
+        Legal: [816, 1344],
+        Executive: [696, 1008],
         B5: [665, 945],
       }
       const d = dims[v] || dims.A4
@@ -3061,6 +3150,7 @@ function enter() {
       tr.setNodeMarkup(p.before(), undefined, {
         ...p.parent.attrs,
         break: '',
+        colBreak: '',
         border: '',
         style: p.parent.attrs.style?.startsWith('h') ? '' : p.parent.attrs.style,
       })
@@ -3755,7 +3845,15 @@ onBeforeUnmount(() => {
       :in-table="word.inTable"
       :stale="paragraphStale"
       @apply="applyParagraph"
+      @open-tabs="paragraphDraft = undefined; tabsOpen = true"
       @close="closeParagraph"
+    />
+    <TabsDialog
+      v-if="tabsOpen"
+      :initial-tabs="word.attrs.tabs || ''"
+      :default-stop-px="Number(word.layout.tabStop || 48)"
+      @apply="applyTabs"
+      @close="tabsOpen = false; view.focus()"
     />
     <FontDialog
       v-if="fontDialog"
@@ -3924,6 +4022,9 @@ onBeforeUnmount(() => {
             'painter-active': !!word.painter,
             'cols-2': page.cols === '2',
             'cols-3': page.cols === '3',
+            'cols-left': page.cols === 'left',
+            'cols-right': page.cols === 'right',
+            'col-rule': page.colRule === '1',
           }"
         ></div>
         <aside v-if="revBubbles.length" class="revision-bubbles" aria-label="修订气泡">

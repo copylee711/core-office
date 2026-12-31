@@ -62,3 +62,9 @@ E01 E06	Core	公式空槽与结构库宽屏	equation-slots-1440.png
 E01 E06	Core	公式空槽与结构库窄屏	equation-slots-390.png
 E01 E06	Core	公式最近分组宽屏	equation-recent-1440.png
 E01 E06	Core	公式最近分组窄屏	equation-recent-390.png
+L01 L02 L03	Core	厘米页面设置与非等宽分栏宽屏	layout-setup-1440.png
+L01 L02 L03	Core	厘米页面设置与非等宽分栏窄屏	layout-setup-390.png
+H08 L04 L06	Core	高级段落间距与悬挂缩进宽屏	layout-para-1440.png
+H08 L04 L06	Core	高级段落间距与悬挂缩进窄屏	layout-para-390.png
+H10	Core	制表位弹窗宽屏	layout-tabs-1440.png
+H10	Core	制表位弹窗窄屏	layout-tabs-390.png

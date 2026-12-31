@@ -28,6 +28,9 @@ PAGE_OPT = {
     "watermark",
     "bg",
     "cols",
+    "colGap",
+    "colRule",
+    "tabStop",
 }
 PARA = {
     "anchor": r"[A-Za-z][A-Za-z0-9_]{0,35}",
@@ -40,14 +43,19 @@ PARA = {
     "list": "bullet|number",
     "listStyle": "disc|circle|square|decimal|alpha|roman|cjk",
     "break": "1",
+    "colBreak": "1",
     "keepNext": "1|0",
     "keepLines": "1|0",
     "widow": "1|0",
     "indent": r"\d{1,3}",
+    "rightIndent": r"\d{1,3}",
     "first": r"-?\d{1,3}",
-    "line": r"[1-4](?:\.\d{1,2})?|0\.\d+",
+    "lineRule": r"auto|atLeast|exact",
+    "line": r"[1-9]\d{0,2}(?:\.\d{1,2})?|0\.\d+",
     "before": r"\d{1,3}",
     "after": r"\d{1,3}",
+    "contextual": "1|0",
+    "tabs": r"[^\x00-\x1f]{1,300}",
     "cell": r"[1-9]\d?/[1-9]\d?",
     "shading": "#[0-9a-fA-F]{6}",
     "border": "bottom|box|left",
@@ -107,12 +115,17 @@ LABELS = {
     "list": "列表",
     "listStyle": "列表样式",
     "break": "分页",
+    "colBreak": "分栏符",
     "keepNext": "与下段同页",
     "keepLines": "段中不分页",
     "widow": "孤行控制",
     "indent": "缩进",
+    "rightIndent": "右侧缩进",
     "first": "首行缩进",
+    "lineRule": "行距规则",
     "line": "行距",
+    "contextual": "同样式段落间距",
+    "tabs": "制表位",
     "before": "段前",
     "after": "段后",
     "cell": "表格",
@@ -261,7 +274,13 @@ def validate(model):
             elif k == "bg":
                 require(not v or re.fullmatch(r"#[0-9a-fA-F]{6}", v))
             elif k == "cols":
-                require(v in ("", "1", "2", "3"))
+                require(v in ("", "1", "2", "3", "left", "right"))
+            elif k == "colGap":
+                require(re.fullmatch(r"\d{2,3}", v) and 12 <= int(v) <= 120)
+            elif k == "colRule":
+                require(v in ("", "1"))
+            elif k == "tabStop":
+                require(re.fullmatch(r"\d{2,3}", v) and 16 <= int(v) <= 240)
     require(
         pg["w"] - pg["left"] - pg["right"] >= 200
         and pg["h"] - pg["top"] - pg["bottom"] >= 240
@@ -280,10 +299,32 @@ def validate(model):
         for k, v in p.items():
             if k != "runs":
                 require(k in PARA and type(v) is str and re.fullmatch(PARA[k], v))
+        if "rightIndent" in p:
+            require(0 <= int(p["rightIndent"]) <= 480)
+        if "line" in p:
+            lv = float(p["line"])
+            if p.get("lineRule") in ("atLeast", "exact"):
+                require(6.0 <= lv <= 120.0)
+            else:
+                require(0.5 <= lv <= 6.0)
+        if "tabs" in p:
+            entries = p["tabs"].split(";")
+            require(1 <= len(entries) <= 12)
+            for item in entries:
+                parts = item.split(":")
+                require(len(parts) == 3)
+                pos_s, al, ld = parts
+                require(
+                    re.fullmatch(r"\d{2,3}", pos_s)
+                    and 16 <= int(pos_s) <= 900
+                    and al in ("left", "center", "right", "decimal")
+                    and ld in ("none", "dot", "dash", "line")
+                )
         if p.get("anchor"):
             require(p["anchor"] not in targets)
             targets.add(p["anchor"])
         if p.get("cell"):
+            require("colBreak" not in p)
             n, total = map(int, p["cell"].split("/"))
             require(n == col + 1 and n <= total <= 16 and (not col or cols == total))
             if n == 1:

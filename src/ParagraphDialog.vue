@@ -4,17 +4,48 @@ import { X } from '@lucide/vue'
 import type { Styles } from './wordModel'
 import { readonly } from './session'
 const props = defineProps<{ initial: Styles; stale: boolean; inTable: boolean }>()
-const emit = defineEmits<{ apply: [patch: Styles]; close: [] }>()
+const emit = defineEmits<{ apply: [patch: Styles]; openTabs: []; close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const tab = ref('缩进和间距')
 const settings = ref<Styles>({ ...props.initial })
 const touched = new Set<string>()
-const defaults: Styles = { align: 'left', line: '1.5' }
+const defaults: Styles = { align: 'left', line: '1.5', lineRule: 'auto' }
 const flags = { widow: '孤行控制', keepNext: '与下段同页', keepLines: '段中不分页', break: '段前分页' }
-const numeric = { indent: '左侧缩进', first: '首行缩进', before: '段前间距', after: '段后间距' }
+const numeric = {
+  indent: '左侧缩进',
+  rightIndent: '右侧缩进',
+  first: '首行缩进',
+  before: '段前间距',
+  after: '段后间距',
+}
 function set(k: string, value: string) {
   settings.value[k] = value
   touched.add(k)
+}
+const specialKind = computed(() => {
+  const f = Number(settings.value.first || 0)
+  return f > 0 ? 'first' : f < 0 ? 'hanging' : 'none'
+})
+function changeSpecial(kind: string) {
+  const curAbs = Math.abs(Number(settings.value.first || 0)) || 24
+  if (kind === 'none') {
+    set('first', '')
+  } else if (kind === 'first') {
+    set('first', String(curAbs))
+  } else if (kind === 'hanging') {
+    set('first', String(-curAbs))
+    if (Number(settings.value.indent || 0) < curAbs) set('indent', String(curAbs))
+  }
+}
+function changeLineRule(rule: string) {
+  set('lineRule', rule === 'auto' ? '' : rule)
+  if (rule === 'atLeast' || rule === 'exact') {
+    const cur = Number(settings.value.line || 0)
+    if (cur < 6 || cur > 120) set('line', '20')
+  } else {
+    const cur = Number(settings.value.line || 0)
+    if (cur > 6 || cur < 0.5) set('line', '1.5')
+  }
 }
 function changeList(e: Event) {
   const v = (e.target as HTMLSelectElement).value
@@ -32,10 +63,13 @@ function apply() {
 }
 const sample = computed<Record<string, string>>(() => {
   const a = settings.value
+  const rule = a.lineRule || 'auto'
   return {
     textAlign: a.align || 'left',
-    lineHeight: a.line || '1.5',
+    lineHeight:
+      a.line && (rule === 'exact' || rule === 'atLeast') ? a.line + 'pt' : a.line || '1.5',
     marginLeft: Math.min(130, Number(a.indent) || 0) / 2 + 'px',
+    marginRight: Math.min(130, Number(a.rightIndent) || 0) / 2 + 'px',
     textIndent: Math.max(-50, Math.min(100, Number(a.first) || 0)) / 2 + 'px',
     marginTop: Math.min(40, Number(a.before) || 0) / 2 + 'px',
     marginBottom: Math.min(40, Number(a.after) || 0) / 2 + 'px',
@@ -83,6 +117,17 @@ onMounted(() => dialog.value?.showModal())
               </select></label
             >
             <label
+              >行距规则<select
+                aria-label="行距规则"
+                :value="settings.lineRule || 'auto'"
+                @change="changeLineRule(($event.target as HTMLSelectElement).value)"
+              >
+                <option value="auto">多倍行距</option>
+                <option value="atLeast">最小值</option>
+                <option value="exact">固定值</option>
+              </select></label
+            >
+            <label v-if="(settings.lineRule || 'auto') === 'auto'"
               >行距<select
                 :value="settings.line || defaults.line"
                 @change="set('line', ($event.target as HTMLSelectElement).value)"
@@ -95,6 +140,35 @@ onMounted(() => dialog.value?.showModal())
                 >
                   {{ n === '1' ? '单倍行距' : n + ' 倍' }}
                 </option>
+              </select></label
+            >
+            <label v-else
+              >行距设置值（磅）
+              <input
+                type="number"
+                step="1"
+                min="6"
+                max="120"
+                aria-label="行距设置值"
+                :value="Number(settings.line || 20)"
+                @change="
+                  set(
+                    'line',
+                    String(
+                      Math.max(6, Math.min(120, Math.round(($event.target as HTMLInputElement).valueAsNumber || 20))),
+                    ),
+                  )
+                "
+            /></label>
+            <label
+              >特殊缩进<select
+                aria-label="特殊缩进"
+                :value="specialKind"
+                @change="changeSpecial(($event.target as HTMLSelectElement).value)"
+              >
+                <option value="none">无</option>
+                <option value="first">首行缩进</option>
+                <option value="hanging">悬挂缩进</option>
               </select></label
             >
           </div>
@@ -143,6 +217,13 @@ onMounted(() => dialog.value?.showModal())
               </select></label
             >
           </div>
+          <label class="para-flag">
+            <input
+              type="checkbox"
+              :checked="settings.contextual === '1'"
+              @change="set('contextual', ($event.target as HTMLInputElement).checked ? '1' : '')"
+            />相同样式的段落间不添加间距
+          </label>
         </fieldset>
         <fieldset v-show="tab === '换行和分页'" :disabled="readonly || inTable">
           <legend>分页</legend>
@@ -164,6 +245,7 @@ onMounted(() => dialog.value?.showModal())
         <p v-if="stale" role="alert">正文已更新，请关闭后重新选择段落。</p>
       </div>
       <footer>
+        <button type="button" :disabled="readonly" @click="emit('openTabs')">制表位…</button>
         <button class="primary" :disabled="readonly || stale">确定</button
         ><button type="button" @click="emit('close')">取消</button>
       </footer>

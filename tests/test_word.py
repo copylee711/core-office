@@ -939,3 +939,99 @@ def test_table_row_height_and_column_width_roundtrip():
     ):
         with pytest.raises(ValueError):
             word.validate(bad)
+
+
+def test_layout_columns_breaks_spacing_and_tabs_roundtrip():
+    model = {
+        "page": {
+            **word.PAGE,
+            "w": 816,
+            "h": 1344,
+            "top": 76,
+            "bottom": 76,
+            "left": 83,
+            "right": 83,
+            "cols": "left",
+            "colGap": "42",
+            "colRule": "1",
+            "tabStop": "64",
+        },
+        "blocks": [
+            {
+                "indent": "32",
+                "rightIndent": "28",
+                "first": "-24",
+                "lineRule": "exact",
+                "line": "24",
+                "before": "12",
+                "after": "8",
+                "contextual": "1",
+                "tabs": "113:right:dot;246:center:none",
+                "runs": [{"t": "高级段落样式与制表位测试"}],
+            },
+            {
+                "colBreak": "1",
+                "lineRule": "atLeast",
+                "line": "18",
+                "contextual": "1",
+                "runs": [{"t": "分栏符后的第二栏段落"}],
+            },
+        ],
+    }
+    word.validate(model)
+    raw = write_docx(model)
+    with ZipFile(BytesIO(raw)) as zf:
+        doc_xml = zf.read("word/document.xml").decode()
+        settings_xml = zf.read("word/settings.xml").decode()
+    assert 'w:sep="1"' in doc_xml
+    assert 'w:equalWidth="0"' in doc_xml
+    assert 'w:type="column"' in doc_xml
+    assert 'w:lineRule="exact"' in doc_xml
+    assert 'w:lineRule="atLeast"' in doc_xml
+    assert "w:contextualSpacing" in doc_xml
+    assert 'w:leader="dot"' in doc_xml
+    assert "w:defaultTabStop" in settings_xml
+
+    restored, warnings = read_docx(raw)
+    assert not warnings
+    assert restored["page"]["cols"] == "left"
+    assert restored["page"]["colGap"] == "42"
+    assert restored["page"]["colRule"] == "1"
+    assert restored["page"]["tabStop"] == "64"
+    assert restored["blocks"][0]["rightIndent"] == "28"
+    assert restored["blocks"][0]["first"] == "-24"
+    assert restored["blocks"][0]["lineRule"] == "exact"
+    assert restored["blocks"][0]["line"] == "24"
+    assert restored["blocks"][0]["contextual"] == "1"
+    assert restored["blocks"][0]["tabs"] == "113:right:dot;246:center:none"
+    assert restored["blocks"][1]["colBreak"] == "1"
+    assert restored["blocks"][1]["lineRule"] == "atLeast"
+    assert restored["blocks"][1]["line"] == "18"
+
+    # Right-biased unequal columns roundtrip too.
+    m_right = deepcopy(model)
+    m_right["page"]["cols"] = "right"
+    r_right, _ = read_docx(write_docx(m_right))
+    assert r_right["page"]["cols"] == "right"
+
+    # Validation rejects invalid lineRule/line, invalid tabs, and colBreak inside table cell.
+    for bad in (
+        {
+            "page": {**word.PAGE, "cols": "4"},
+            "blocks": [{"runs": [{"t": "x"}]}],
+        },
+        {
+            "page": word.PAGE.copy(),
+            "blocks": [{"lineRule": "exact", "line": "2", "runs": [{"t": "x"}]}],
+        },
+        {
+            "page": word.PAGE.copy(),
+            "blocks": [{"tabs": "5:left:none", "runs": [{"t": "x"}]}],
+        },
+        {
+            "page": word.PAGE.copy(),
+            "blocks": [{"cell": "1/1", "colBreak": "1", "runs": [{"t": "x"}]}],
+        },
+    ):
+        with pytest.raises(ValueError):
+            word.validate(bad)

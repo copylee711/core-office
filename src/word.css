@@ -179,11 +179,25 @@
 }
 .writing.cols-2 .ProseMirror {
   column-count: 2;
-  column-gap: 28px;
+  column-gap: var(--col-gap, 28px);
 }
 .writing.cols-3 .ProseMirror {
   column-count: 3;
-  column-gap: 22px;
+  column-gap: var(--col-gap, 22px);
+}
+.writing.cols-left .ProseMirror,
+.writing.cols-right .ProseMirror {
+  column-count: 2;
+  column-gap: var(--col-gap, 28px);
+}
+.writing.col-rule .ProseMirror {
+  column-rule: 1px solid #b7c2d0;
+}
+.ProseMirror p.col-break {
+  break-before: column;
+}
+.ProseMirror p[data-p-contextual='1'] + p[data-p-contextual='1'] {
+  padding-top: 0 !important;
 }
 .word-pages .ProseMirror {
   position: relative;
@@ -390,6 +404,16 @@
 }
 .writing.show-marks .ProseMirror p.manual-break::before {
   content: '── 分页符 ──';
+  display: block;
+  text-align: center;
+  color: #7d8ea3;
+  font-size: 10px;
+  border-bottom: 1px dashed #b7c2d0;
+  margin-bottom: 4px;
+  position: static;
+}
+.writing.show-marks .ProseMirror p.col-break::before {
+  content: '── 分栏符 ──';
   display: block;
   text-align: center;
   color: #7d8ea3;

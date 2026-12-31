@@ -70,6 +70,8 @@ I01–I05 运行 `npm run accept -- --image-cases` 在 1440×900 与 390×844 �
 
 E01–E07 运行 `npm run accept -- --equation-cases` 在 1440×900 与 390×844 完成双端回归：十类结构+矩阵+常用公式展示、虚线空槽占位与 `Tab` 跳槽嵌套插入、面板内撤销重做、最近使用的结构与符号分离展示、双击选区回填原地更新不重复、同事并发修改时过期选区拦截，并导出 `output/playwright/equation-edited.docx` 校验 `m:oMath`/`m:limLow`/`m:d`/`m:acc`/`m:nary`/`m:sPre` 原生 OMML 往返一致。
 
+L01–L04/L06/H08/H10 运行 `npm run accept -- --layout-cases` 在 1440×900 与 390×844 完成双端回归：页面设置弹窗四边厘米页边距、`Legal`/`Executive`/自定义厘米纸张尺寸、偏左/偏右非等宽两栏与栏间距/栏间分隔线、独立分栏符（区分段前分页，表格内禁止插入）、布局页左/右缩进与段前后快捷控件、高级段落弹窗（右侧缩进、悬挂缩进、最小值/固定值磅行距、同样式段间不加距）以及独立 `TabsDialog` 制表位弹窗（厘米位置、左/中/右/小数点对齐、点/虚/下划线前导符、默认制表位与清除），并导出 `output/playwright/layout-edited.docx` 校验 `w:cols`/`w:sep="1"`/`w:equalWidth="0"`/`w:br w:type="column"`/`w:lineRule="exact"`/`w:contextualSpacing`/`w:tabs`/`w:defaultTabStop` 往返一致。`tests/test_word.py::test_layout_columns_breaks_spacing_and_tabs_roundtrip` 已覆盖边界与往返。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题
@@ -88,9 +90,9 @@ E01–E07 运行 `npm run accept -- --equation-cases` 在 1440×900 与 390×844
 
 - **第二批（表格 T03/T04/T06–T08/T21、图片 I01–I05、公式 E01–E07）已全部完成本地实现与 1440/390 双端专项验收**（`--table-cases`、`--image-cases`、`--equation-cases`）。后续可在桌面 Word 实开 `table-edited.docx`、`image-edited.docx`、`equation-edited.docx` 复核跨端重存，并直接转入第三批布局与段落链路（`L01` 厘米页边距自定义、`L02` 纸张尺寸扩展、`L03`/`L04` 分栏与分隔符、`H08`/`H10` 段落高级间距与制表位）。
 
-### 第三批，论文和高频交互
+### 第三批，布局、段落与高级文档链路
 
-依次拆出 H12 样式定义与大纲、N08 页码和节、C04/C05 编号与引用、L03/L04 分栏、H08/H10 段落与制表位。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
+- **第三批第一段（`L01`–`L04`、`L06`、`H08`、`H10`）已完成本地实现与 1440/390 双端专项验收**（`--layout-cases`）。接下来继续推进 `C03` 独立尾注链路（原生 `word/endnotes.xml` 双向往返 + 文末区域）、`N07`/`B04` 首页不同与奇偶页不同页眉页脚、以及 `H06`/`H22`/`H23` 列表编号起始值与重新开始编号。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
 
 ## 更新数据
 

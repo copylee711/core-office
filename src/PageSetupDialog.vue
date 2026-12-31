@@ -9,29 +9,40 @@ import { readonly } from './session'
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 
-const top = ref(word.layout.top)
-const bottom = ref(word.layout.bottom)
-const left = ref(word.layout.left)
-const right = ref(word.layout.right)
+const pxToCm = (px: number) => Number(((px * 2.54) / 96).toFixed(2))
+const cmToPx = (cm: number, min = 16, max = 240) =>
+  Math.max(min, Math.min(max, Math.round((cm * 96) / 2.54)))
+
+const topCm = ref(pxToCm(word.layout.top))
+const bottomCm = ref(pxToCm(word.layout.bottom))
+const leftCm = ref(pxToCm(word.layout.left))
+const rightCm = ref(pxToCm(word.layout.right))
 const header = ref(word.layout.header || '')
 const footer = ref(word.layout.footer || '')
 const pageNum = ref(word.layout.pageNum || '')
 const watermark = ref(word.layout.watermark || '')
 const bg = ref(word.layout.bg || '')
 const cols = ref(word.layout.cols || '1')
+const colGapCm = ref(pxToCm(Number(word.layout.colGap || 28)))
+const colRule = ref(word.layout.colRule === '1')
 
 const paperName = () => {
   const { w, h } = word.layout
   const min = Math.min(w, h)
   const max = Math.max(w, h)
+  if (min === 794 && max === 1123) return 'A4'
   if (min === 1123 && max === 1587) return 'A3'
-  if (min === 559) return 'A5'
-  if (min === 816) return 'Letter'
-  if (min === 665) return 'B5'
-  return 'A4'
+  if (min === 559 && max === 794) return 'A5'
+  if (min === 816 && max === 1056) return 'Letter'
+  if (min === 816 && max === 1344) return 'Legal'
+  if (min === 696 && max === 1008) return 'Executive'
+  if (min === 665 && max === 945) return 'B5'
+  return 'custom'
 }
 const paper = ref(paperName())
 const landscape = ref(word.layout.w > word.layout.h)
+const customWCm = ref(pxToCm(word.layout.w))
+const customHCm = ref(pxToCm(word.layout.h))
 
 const bgPresets = [
   ['纯白', ''],
@@ -43,18 +54,31 @@ const bgPresets = [
 const watermarkPresets = ['', '草稿', '机密', '内部资料', '严禁复制']
 
 function applyPresetMargin(t: number, b: number, l: number, r: number) {
-  top.value = t
-  bottom.value = b
-  left.value = l
-  right.value = r
+  topCm.value = pxToCm(t)
+  bottomCm.value = pxToCm(b)
+  leftCm.value = pxToCm(l)
+  rightCm.value = pxToCm(r)
 }
 
 function applyAll(closeAfter = true) {
   if (!readonly.value) {
-    if (paper.value !== paperName()) word.run('paper', paper.value)
-    if (landscape.value !== word.layout.w > word.layout.h) word.run('orientation', '')
-    word.run('pageMargins', `${top.value},${bottom.value},${left.value},${right.value}`)
+    if (paper.value === 'custom') {
+      const pw = cmToPx(customWCm.value, 360, 2400)
+      const ph = cmToPx(customHCm.value, 400, 2400)
+      word.run('customPaper', `${pw},${ph}`)
+    } else {
+      if (paper.value !== paperName()) word.run('paper', paper.value)
+      if (landscape.value !== word.layout.w > word.layout.h) word.run('orientation', '')
+    }
+    const t = cmToPx(topCm.value, 16, 240)
+    const b = cmToPx(bottomCm.value, 16, 240)
+    const l = cmToPx(leftCm.value, 16, 240)
+    const r = cmToPx(rightCm.value, 16, 240)
+    word.run('pageMargins', `${t},${b},${l},${r}`)
     word.run('pageProp', 'cols=' + cols.value)
+    const gapPx = cmToPx(colGapCm.value, 12, 120)
+    word.run('pageProp', 'colGap=' + (cols.value === '1' || gapPx === 28 ? '' : String(gapPx)))
+    word.run('pageProp', 'colRule=' + (cols.value !== '1' && colRule.value ? '1' : ''))
     word.run('pageProp', 'header=' + header.value)
     word.run('pageProp', 'footer=' + footer.value)
     word.run('pageProp', 'pageNum=' + pageNum.value)
@@ -85,18 +109,21 @@ onMounted(() => dialog.value?.showModal())
           <div class="para-fields">
             <label
               >纸张大小
-              <select v-model="paper">
-                <option value="A4">A4 (210 × 297 mm)</option>
-                <option value="A3">A3 (297 × 420 mm)</option>
-                <option value="A5">A5 (148 × 210 mm)</option>
-                <option value="Letter">Letter (216 × 279 mm)</option>
-                <option value="B5">B5 (176 × 250 mm)</option>
+              <select v-model="paper" aria-label="纸张大小">
+                <option value="A4">A4 (21.0 × 29.7 厘米)</option>
+                <option value="A3">A3 (29.7 × 42.0 厘米)</option>
+                <option value="A5">A5 (14.8 × 21.0 厘米)</option>
+                <option value="Letter">Letter (21.59 × 27.94 厘米)</option>
+                <option value="Legal">Legal 法定 (21.59 × 35.56 厘米)</option>
+                <option value="Executive">Executive 行政 (18.41 × 26.67 厘米)</option>
+                <option value="B5">B5 (17.6 × 25.0 厘米)</option>
+                <option value="custom">自定义纸张尺寸</option>
               </select>
             </label>
             <label
               >纸张方向与分栏
               <div class="inline-pair">
-                <select :value="landscape ? 'land' : 'port'" @change="landscape = ($event.target as HTMLSelectElement).value === 'land'">
+                <select :value="landscape ? 'land' : 'port'" :disabled="paper === 'custom'" @change="landscape = ($event.target as HTMLSelectElement).value === 'land'">
                   <option value="port">纵向</option>
                   <option value="land">横向</option>
                 </select>
@@ -104,19 +131,29 @@ onMounted(() => dialog.value?.showModal())
                   <option value="1">1 栏</option>
                   <option value="2">2 栏</option>
                   <option value="3">3 栏</option>
+                  <option value="left">偏左两栏</option>
+                  <option value="right">偏右两栏</option>
                 </select>
               </div>
             </label>
+          </div>
+          <div v-if="paper === 'custom'" class="para-fields">
+            <label>自定义宽度 (cm)<input v-model.number="customWCm" type="number" step="0.01" min="10" max="60" aria-label="自定义宽度" /></label>
+            <label>自定义高度 (cm)<input v-model.number="customHCm" type="number" step="0.01" min="11" max="60" aria-label="自定义高度" /></label>
+          </div>
+          <div v-if="cols !== '1'" class="para-fields">
+            <label>栏间距 (cm)<input v-model.number="colGapCm" type="number" step="0.01" min="0.3" max="3.18" aria-label="栏间距" /></label>
+            <label class="para-flag"><input v-model="colRule" type="checkbox" aria-label="栏间分隔线" />栏间分隔线</label>
           </div>
           <div class="preset-chips">
             <button v-for="m in marginPresets" :key="m.name" type="button"
               @click="applyPresetMargin(m.vertical, m.vertical, m.horizontal, m.horizontal)">{{ m.name }}</button>
           </div>
           <div class="para-fields margin-quad">
-            <label>上边距 (px)<input v-model.number="top" type="number" min="16" max="240" /></label>
-            <label>下边距 (px)<input v-model.number="bottom" type="number" min="16" max="240" /></label>
-            <label>左边距 (px)<input v-model.number="left" type="number" min="16" max="240" /></label>
-            <label>右边距 (px)<input v-model.number="right" type="number" min="16" max="240" /></label>
+            <label>上边距 (cm)<input v-model.number="topCm" type="number" step="0.01" min="0.4" max="6.35" aria-label="上边距" /></label>
+            <label>下边距 (cm)<input v-model.number="bottomCm" type="number" step="0.01" min="0.4" max="6.35" aria-label="下边距" /></label>
+            <label>左边距 (cm)<input v-model.number="leftCm" type="number" step="0.01" min="0.4" max="6.35" aria-label="左边距" /></label>
+            <label>右边距 (cm)<input v-model.number="rightCm" type="number" step="0.01" min="0.4" max="6.35" aria-label="右边距" /></label>
           </div>
 
           <h3>页眉、页脚与页面外观</h3>

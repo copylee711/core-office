@@ -24,9 +24,9 @@ H04	开始	大小写	句首、全小写、全大写、词首大写、切换	回�
 H05	开始	调色	字色、突出显示、自动、无色	回归	P2	Home:16-19	FontColorPicker TextHighlightColorPicker	核主按钮与下拉分别记忆
 H06	开始	列表	符号、编号、多级列表、升降级、缩进	部分	P1	Home:20-26		网页有清单，复核连续编号、重启与嵌套
 H07	开始	段落	四种对齐、边框、底纹、段落排序、编辑标记	回归	P2	Home:27-31	AlignLeft AlignCenter AlignRight AlignJustify ParagraphMarks SortDialogClassic	混合选区、边框范围与导出
-H08	开始	段落	行距、左缩进、首行、段前后、预览	部分	P1	Home:32-33	LineSpacingGallery ParagraphDialog	补右侧、悬挂、最小/固定/多倍值、同样式不加距，核字符与磅
+H08	开始	段落	行距、左缩进、首行、段前后、预览	回归	P1	Home:32-33	LineSpacingGallery ParagraphDialog	已补右侧缩进、悬挂缩进、最小值/固定值/多倍行距、同样式段间不加距与 DOCX 往返（--layout-cases 1440/390），字符单位待补
 H09	开始	段落	换行和分页	回归	P1			孤行控制、与下段同页、段中不分页、段前分页分别跨页测
-H10	开始	段落	制表位	待核	P1		TabsDialog	网页可设位置、左中右对齐、引导符、默认间距与清除
+H10	开始	段落	制表位	回归	P1		TabsDialog	独立制表位弹窗支持厘米位置、左/中/右/小数点对齐、点/虚/下划线前导符、默认制表位与清除，已通 w:tabs/w:defaultTabStop 往返与 1440/390 回归
 H11	开始	样式	正文、无间距、标题 1–6、引用	部分	P1	Home:34-38	StylesPane	标题 1–6 可从样式菜单应用，标题默认黑色是项目偏好。仍需核对自定义样式库。
 H12	开始	样式	修改定义、格式、段落、大纲级别	部分	P1		StylesModifyStyle	已测标题 1 批量改字号和居中、预览、只读同步和 Word 重存。仅本文档，未含继承链与后续样式。
 H13	开始	编辑	查找、替换、全选、左侧导航	回归	P1	Home:39-40		定位目标应可见，过滤与替换后保持上下文
@@ -70,12 +70,12 @@ N20	插入	文本	签名行、对象嵌入	待核	P3		SignatureLineInsert OleObj
 N21	插入	插图	屏幕截图、屏幕剪辑	待核	P3		ScreenshotInsertGallery ScreenClipping	仅核入口和取消
 N22	插入	符号	更多符号、数字、特殊空格	待核	P2		SymbolsDialog InsertNumberAlternate InsertEmSpace InsertEnSpace	Unicode与断行
 N23	插入	协作	共享清单、表格与任务组件	待核	P3		LoopChecklist LoopTable LoopTaskList	宿主身份与外部服务范围
-L01	布局	页面	页边距图库与自定义	部分	P1	Layout:1	MarginsCustomMargins PageMarginsGallery	常规、窄、中等、宽、Office 2003；自定义由px改厘米显示，核四边换算
-L02	布局	页面	纵横方向、纸张大小	部分	P1	Layout:2-3	PageSetupDialog PageOrientationGallery PageSizeGallery	保留A3/B5，补法定、行政、自定义宽高与尺寸图示，核Letter精度
-L03	布局	分栏	一、二、三栏	部分	P1	Layout:4	ColumnsDialog	补左右预设、等宽开关、栏宽间距与分隔线，切换后保持光标可见
-L04	布局	分隔符	分页、段前分页、水平线	部分	P1	Layout:5	BreaksGallery	网页有页面和列，核分栏符与节范围，勿混淆段前分页
+L01	布局	页面	页边距图库与自定义	回归	P1	Layout:1	MarginsCustomMargins PageMarginsGallery	常规、窄、中等、宽、Office 2003 及页面设置弹窗四边厘米自定义，已通 1440/390 回归与 DOCX 往返
+L02	布局	页面	纵横方向、纸张大小	回归	P1	Layout:2-3	PageSetupDialog PageOrientationGallery PageSizeGallery	已补 Legal 法定、Executive 行政与自定义厘米宽高，保留 A3/A4/A5/B5/Letter 与纵横切换，已通 1440/390 回归与 DOCX 往返
+L03	布局	分栏	一、二、三栏	回归	P1	Layout:4	ColumnsDialog	已补偏左两栏、偏右两栏、厘米栏间距与栏间分隔线，原生 w:cols/w:col/w:space/w:sep 往返与 1440/390 回归通过
+L04	布局	分隔符	分页、段前分页、水平线	回归	P1	Layout:5	BreaksGallery	已补独立分栏符（colBreak ↔ w:br w:type="column"）并区分段前分页，表格内禁止插入，已通 1440/390 回归与往返
 L05	布局	行号	连续、每页、每节、段落例外、选项	待核	P2	Layout:6	LineNumbersMenu LineNumbersOptionsDialog	起始、距正文、间隔、未启用置灰，核预览打印
-L06	布局	段落	缩进与段前后快捷输入	部分	P1	Layout:7-18		四组步进控件标签不全，逐个核实顺序与单位
+L06	布局	段落	缩进与段前后快捷输入	回归	P1	Layout:7-18		布局页已补齐左缩进、右缩进、段前、段后快捷控件与制表位入口，已通 1440/390 回归
 L07	布局	页面外观	水印、底色、页面边框	部分	P2	Layout:19-20		本地有水印底色，页面边框另核
 L08	布局	分节	分节符与连续分节	待核	P1		SectionBreakInsert BreakInsertDialog	跨节方向、栏数和重排
 L09	布局	排版	自动与手动断字	待核	P2		HyphenationMenu HyphenationAutomatic HyphenationManual	混合语言与禁止断字
