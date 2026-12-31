@@ -76,6 +76,7 @@ import {
   Play,
   Sparkle,
   Eye,
+  Layers,
   Lock,
   Link2,
   Omega,
@@ -123,7 +124,14 @@ const ribbonProps = defineProps<{
     painter: boolean
     showFormulas?: boolean
   }
-  pptState?: { transition: string; anim: string; canDeleteSlide: boolean; slideSorter?: boolean }
+  pptState?: {
+    transition: string
+    anim: string
+    canDeleteSlide: boolean
+    slideSorter?: boolean
+    selectedShapeCount?: number
+    selectedLocked?: boolean
+  }
 }>()
 
 const lastExport = computed(() => events.value.find((e) => e.kind === 'export'))
@@ -765,8 +773,27 @@ function stepDecimal(delta: number) {
             >
               <component :is="s.icon" />
             </button>
-          </div></div
-      ></template>
+          </div>
+        </div>
+        <div class="group add">
+          <button
+            class="big"
+            title="排列、对齐、分布与叠放次序"
+            :disabled="!active || !(pptState?.selectedShapeCount)"
+            @click="toggleMenu('pptArrange', $event)"
+          >
+            <Layers />排列<ChevronDown />
+          </button>
+          <button
+            class="big"
+            title="锁定或解锁所选对象"
+            :class="{ on: Boolean(pptState?.selectedLocked) }"
+            :disabled="!active || !(pptState?.selectedShapeCount)"
+            @click="emit('action', 'toggleLockShape')"
+          >
+            <Lock />{{ pptState?.selectedLocked ? '解锁' : '锁定' }}
+          </button>
+        </div></template>
       <template v-else>
         <button class="compact-align" title="文本对齐" :disabled="!active" @click="toggleMenu('alignment', $event)">
           <component :is="alignments[prop('align') as keyof typeof alignments] || AlignJustify" /><ChevronDown />
@@ -839,6 +866,14 @@ function stepDecimal(delta: number) {
         </button>
         <button class="cmd" @click="emit('action', '导出CSV')">
           <FileDown />导出 CSV
+        </button>
+      </template>
+      <template v-if="ppt && actor.role !== 'view'">
+        <button class="cmd" :disabled="!active || !!pending" @click="emit('action', '导入PPTX')">
+          <FolderOpen />导入 PPTX
+        </button>
+        <button class="cmd" :disabled="!!pending" @click="emit('action', '导出PPTX')">
+          <FileDown />导出 PPTX
         </button>
       </template>
       <button class="cmd" @click="emit('action', '打印')"><Printer />打印 / PDF</button>
@@ -1685,6 +1720,27 @@ function stepDecimal(delta: number) {
       <small v-if="!validTable" role="alert">请输入范围内的整数</small>
       <footer><button type="button" @click="menu = 'tableSize'">返回</button><button class="primary" :disabled="!active || !validTable">插入</button></footer>
     </form>
+    <div v-else-if="menu === 'pptArrange'" class="pop pop-menu" :style="popStyle">
+      <div class="pop-title">对齐（{{ (pptState?.selectedShapeCount || 0) > 1 ? '相对所选对象' : '相对幻灯片' }}）</div>
+      <button :disabled="!active" @click="(emit('action', 'arrangeShape', 'alignLeft'), (menu = ''))">左对齐</button>
+      <button :disabled="!active" @click="(emit('action', 'arrangeShape', 'alignCenter'), (menu = ''))">水平居中</button>
+      <button :disabled="!active" @click="(emit('action', 'arrangeShape', 'alignRight'), (menu = ''))">右对齐</button>
+      <button :disabled="!active" @click="(emit('action', 'arrangeShape', 'alignTop'), (menu = ''))">顶端对齐</button>
+      <button :disabled="!active" @click="(emit('action', 'arrangeShape', 'alignMiddle'), (menu = ''))">垂直居中</button>
+      <button :disabled="!active" @click="(emit('action', 'arrangeShape', 'alignBottom'), (menu = ''))">底端对齐</button>
+      <hr />
+      <div class="pop-title">分布（需选 ≥3 个对象）</div>
+      <button :disabled="!active || (pptState?.selectedShapeCount || 0) < 3" @click="(emit('action', 'arrangeShape', 'distributeH'), (menu = ''))">横向分布</button>
+      <button :disabled="!active || (pptState?.selectedShapeCount || 0) < 3" @click="(emit('action', 'arrangeShape', 'distributeV'), (menu = ''))">纵向分布</button>
+      <hr />
+      <div class="pop-title">叠放次序与对象</div>
+      <button :disabled="!active" @click="(emit('action', 'shapeOrder', 'front'), (menu = ''))">置于顶层</button>
+      <button :disabled="!active" @click="(emit('action', 'shapeOrder', 'forward'), (menu = ''))">上移一层</button>
+      <button :disabled="!active" @click="(emit('action', 'shapeOrder', 'backward'), (menu = ''))">下移一层</button>
+      <button :disabled="!active" @click="(emit('action', 'shapeOrder', 'back'), (menu = ''))">置于底层</button>
+      <button :disabled="!active" @click="(emit('action', 'duplicateShape'), (menu = ''))">复制对象</button>
+      <button :disabled="!active" @click="(emit('action', 'toggleLockShape'), (menu = ''))">{{ pptState?.selectedLocked ? '解锁对象' : '锁定对象' }}</button>
+    </div>
     <div v-else-if="menu === 'freezePanes'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">冻结窗格</div>
       <button :disabled="!active" @click="(emit('action', 'freezePanes'), (menu = ''))">按当前选区冻结窗格</button>

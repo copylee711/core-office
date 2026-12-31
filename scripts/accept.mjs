@@ -104,6 +104,10 @@ try {
     const { checkExcelCases } = await import('./excel_cases.mjs')
     await checkExcelCases(open, shot, python)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--ppt-cases')) {
+    const { checkPptCases } = await import('./ppt_cases.mjs')
+    await checkPptCases(open, shot, python)
+    assert.deepEqual(errors, [])
   } else await runFullSuite()
   async function runFullSuite() {
   const a = await open('docx')

@@ -56,6 +56,7 @@ import {
   AlignHorizontalJustifyCenter,
   AlignVerticalJustifyCenter,
   Layers,
+  Lock,
   EyeOff,
   Play,
   CopyPlus,
@@ -146,6 +147,8 @@ type SlideShape = {
   text: string
   img?: string
   rot?: number
+  locked?: boolean
+  groupId?: string
 }
 
 type CfRule = {
@@ -205,6 +208,7 @@ const pptImageInput = ref<HTMLInputElement>(),
   xlsxImportInput = ref<HTMLInputElement>(),
   pptxImportInput = ref<HTMLInputElement>(),
   selectedShapeId = ref(''),
+  selectedShapeIds = ref<string[]>([]),
   editingShapeId = ref(''),
   animReplay = ref(0)
 let dragShape: {
@@ -396,6 +400,19 @@ const slideShapes = computed<SlideShape[]>(() => {
   }
 })
 const selectedShape = computed(() => slideShapes.value.find((s) => s.id === selectedShapeId.value) || null)
+const selectedShapes = computed(() => {
+  const idSet = new Set(selectedShapeIds.value.length ? selectedShapeIds.value : selectedShapeId.value ? [selectedShapeId.value] : [])
+  return slideShapes.value.filter((s) => idSet.has(s.id))
+})
+function selectSingleShape(id: string) {
+  selectedShapeId.value = id
+  selectedShapeIds.value = id ? [id] : []
+}
+function clearShapeSelection() {
+  selectedShapeId.value = ''
+  selectedShapeIds.value = []
+  editingShapeId.value = ''
+}
 function saveShapes(list: SlideShape[]) {
   setValue('shapes:' + slide.value, list.length ? JSON.stringify(list) : '')
 }
@@ -422,7 +439,7 @@ function addShape(kind: string, imgData?: string) {
   }
   list.push(item)
   saveShapes(list)
-  selectedShapeId.value = item.id
+  selectSingleShape(item.id)
 }
 function uploadPptImage(el: HTMLInputElement) {
   const file = el.files?.[0]
@@ -445,27 +462,160 @@ function uploadPptImage(el: HTMLInputElement) {
 }
 function updateShape(id: string, patch: Partial<SlideShape>) {
   if (readonly.value) return
+  const cur = slideShapes.value.find((s) => s.id === id)
+  if (!cur) return
+  if (cur.locked && patch.locked === undefined && ('x' in patch || 'y' in patch || 'w' in patch || 'h' in patch || 'rot' in patch)) {
+    error.value = '对象已锁定，请先解锁后再移动或调整大小'
+    return
+  }
   saveShapes(slideShapes.value.map((s) => (s.id === id ? { ...s, ...patch } : s)))
 }
 function reorderShape(id: string, toFront: boolean) {
-  if (readonly.value) return
+  stepShapeOrder(id, toFront ? 'front' : 'back')
+}
+function stepShapeOrder(id: string, dir: 'front' | 'back' | 'forward' | 'backward') {
+  if (readonly.value || !id) return
   const list = [...slideShapes.value]
   const idx = list.findIndex((s) => s.id === id)
   if (idx < 0) return
-  const [item] = list.splice(idx, 1)
-  if (toFront) list.push(item)
-  else list.unshift(item)
+  if (dir === 'front') {
+    const [item] = list.splice(idx, 1)
+    list.push(item)
+  } else if (dir === 'back') {
+    const [item] = list.splice(idx, 1)
+    list.unshift(item)
+  } else if (dir === 'forward' && idx < list.length - 1) {
+    ;[list[idx], list[idx + 1]] = [list[idx + 1], list[idx]]
+  } else if (dir === 'backward' && idx > 0) {
+    ;[list[idx - 1], list[idx]] = [list[idx], list[idx - 1]]
+  } else {
+    return
+  }
   saveShapes(list)
+}
+function duplicateSelectedShapes() {
+  if (readonly.value || !selectedShapes.value.length) return
+  const list = [...slideShapes.value]
+  const clones: SlideShape[] = []
+  for (const s of selectedShapes.value) {
+    if (list.length >= 20) {
+      error.value = '单页最多支持 20 个对象'
+      break
+    }
+    const copy: SlideShape = {
+      ...s,
+      id: 's' + Math.random().toString(36).slice(2, 8),
+      x: Math.min(920, Math.round(s.x + 24)),
+      y: Math.min(500, Math.round(s.y + 24)),
+      locked: false,
+    }
+    list.push(copy)
+    clones.push(copy)
+  }
+  if (!clones.length) return
+  saveShapes(list)
+  selectedShapeIds.value = clones.map((c) => c.id)
+  selectedShapeId.value = clones[clones.length - 1].id
+}
+function toggleLockSelectedShapes() {
+  if (readonly.value || !selectedShapes.value.length) return
+  const ids = new Set(selectedShapes.value.map((s) => s.id))
+  const nextLocked = !selectedShapes.value.every((s) => s.locked)
+  saveShapes(slideShapes.value.map((s) => (ids.has(s.id) ? { ...s, locked: nextLocked } : s)))
+}
+function arrangeShapes(op: string) {
+  if (readonly.value || !selectedShapes.value.length) return
+  const sel = selectedShapes.value
+  const unlocked = sel.filter((s) => !s.locked)
+  if (!unlocked.length) {
+    error.value = '所选对象已锁定，请先解锁'
+    return
+  }
+  const updates = new Map<string, Partial<SlideShape>>()
+  if (op === 'distributeH' || op === 'distributeV') {
+    if (sel.length < 3) {
+      error.value = '分布需要至少选中 3 个对象（按住 Shift 点击多选）'
+      return
+    }
+    if (op === 'distributeH') {
+      const sorted = [...sel].sort((a, b) => a.x - b.x || a.y - b.y)
+      const first = sorted[0],
+        last = sorted[sorted.length - 1]
+      const middle = sorted.slice(1, -1)
+      const middleW = middle.reduce((acc, s) => acc + s.w, 0)
+      const span = last.x - (first.x + first.w)
+      const gap = (span - middleW) / (sorted.length - 1)
+      let cursor = first.x + first.w + gap
+      for (const m of middle) {
+        if (!m.locked) updates.set(m.id, { x: Math.max(0, Math.min(920, Math.round(cursor))) })
+        cursor += m.w + gap
+      }
+    } else {
+      const sorted = [...sel].sort((a, b) => a.y - b.y || a.x - b.x)
+      const first = sorted[0],
+        last = sorted[sorted.length - 1]
+      const middle = sorted.slice(1, -1)
+      const middleH = middle.reduce((acc, s) => acc + s.h, 0)
+      const span = last.y - (first.y + first.h)
+      const gap = (span - middleH) / (sorted.length - 1)
+      let cursor = first.y + first.h + gap
+      for (const m of middle) {
+        if (!m.locked) updates.set(m.id, { y: Math.max(0, Math.min(500, Math.round(cursor))) })
+        cursor += m.h + gap
+      }
+    }
+  } else {
+    // 1 shape: relative to slide canvas (960x540); 2+ shapes: relative to selection bounding box.
+    const minX = sel.length === 1 ? 0 : Math.min(...sel.map((s) => s.x))
+    const maxX = sel.length === 1 ? 960 : Math.max(...sel.map((s) => s.x + s.w))
+    const minY = sel.length === 1 ? 0 : Math.min(...sel.map((s) => s.y))
+    const maxY = sel.length === 1 ? 540 : Math.max(...sel.map((s) => s.y + s.h))
+    const midX = (minX + maxX) / 2
+    const midY = (minY + maxY) / 2
+    for (const s of unlocked) {
+      if (op === 'alignLeft') updates.set(s.id, { x: Math.round(minX) })
+      else if (op === 'alignCenter') updates.set(s.id, { x: Math.round(midX - s.w / 2) })
+      else if (op === 'alignRight') updates.set(s.id, { x: Math.round(maxX - s.w) })
+      else if (op === 'alignTop') updates.set(s.id, { y: Math.round(minY) })
+      else if (op === 'alignMiddle') updates.set(s.id, { y: Math.round(midY - s.h / 2) })
+      else if (op === 'alignBottom') updates.set(s.id, { y: Math.round(maxY - s.h) })
+    }
+  }
+  if (!updates.size) return
+  saveShapes(slideShapes.value.map((s) => (updates.has(s.id) ? { ...s, ...updates.get(s.id) } : s)))
 }
 function deleteShape(id: string) {
   if (readonly.value) return
-  saveShapes(slideShapes.value.filter((s) => s.id !== id))
-  if (selectedShapeId.value === id) selectedShapeId.value = ''
-  if (editingShapeId.value === id) editingShapeId.value = ''
+  const targetIds = selectedShapeIds.value.includes(id) ? selectedShapeIds.value : [id]
+  const idSet = new Set(targetIds)
+  const lockedHit = slideShapes.value.some((s) => idSet.has(s.id) && s.locked)
+  const remaining = slideShapes.value.filter((s) => !idSet.has(s.id) || s.locked)
+  if (remaining.length === slideShapes.value.length) {
+    if (lockedHit) error.value = '对象已锁定，请先解锁后再删除'
+    return
+  }
+  if (lockedHit) error.value = '已跳过锁定对象，解锁后可删除'
+  saveShapes(remaining)
+  selectedShapeIds.value = selectedShapeIds.value.filter((x) => remaining.some((s) => s.id === x))
+  if (!selectedShapeIds.value.includes(selectedShapeId.value)) {
+    selectedShapeId.value = selectedShapeIds.value[selectedShapeIds.value.length - 1] || ''
+  }
+  if (editingShapeId.value && !remaining.some((s) => s.id === editingShapeId.value)) editingShapeId.value = ''
 }
 function startShapeDrag(e: PointerEvent, s: SlideShape, mode: 'move' | 'resize' = 'move') {
-  if (readonly.value || presenting.value || editingShapeId.value === s.id) return
-  selectedShapeId.value = s.id
+  if (presenting.value || editingShapeId.value === s.id) return
+  if (mode === 'move' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+    if (selectedShapeIds.value.includes(s.id)) {
+      selectedShapeIds.value = selectedShapeIds.value.filter((id) => id !== s.id)
+      selectedShapeId.value = selectedShapeIds.value[selectedShapeIds.value.length - 1] || ''
+    } else {
+      selectedShapeIds.value = [...selectedShapeIds.value, s.id]
+      selectedShapeId.value = s.id
+    }
+    return
+  }
+  selectSingleShape(s.id)
+  if (readonly.value || s.locked) return
   dragShape = {
     id: s.id,
     mode,
@@ -1099,6 +1249,8 @@ const pptState = computed(() => ({
   anim: slideAnim.value,
   canDeleteSlide: orderedSlides.value.length > 1,
   slideSorter: slideSorter.value,
+  selectedShapeCount: selectedShapes.value.length,
+  selectedLocked: selectedShapes.value.length > 0 && selectedShapes.value.every((s) => Boolean(s.locked)),
 }))
 
 const cfRules = computed<CfRule[]>(() => {
@@ -1204,8 +1356,7 @@ function type(e: Event, key: string) {
 }
 function selectSlide(i: number) {
   slide.value = i
-  selectedShapeId.value = ''
-  editingShapeId.value = ''
+  clearShapeSelection()
   focus('title:' + i)
 }
 function jump(key: string) {
@@ -1719,7 +1870,9 @@ function openSheetTabMenu(e: MouseEvent, s: SheetMeta) {
 function openSlideMenu(e: MouseEvent, shape?: SlideShape) {
   const ro = readonly.value
   if (shape) {
-    selectedShapeId.value = shape.id
+    if (!selectedShapeIds.value.includes(shape.id)) selectSingleShape(shape.id)
+    else selectedShapeId.value = shape.id
+    const multiCount = selectedShapes.value.length
     ctxMenu.value = {
       x: e.clientX,
       y: e.clientY,
@@ -1730,17 +1883,32 @@ function openSlideMenu(e: MouseEvent, shape?: SlideShape) {
           disabled: ro || shape.kind === 'image',
           run: () => (editingShapeId.value = shape.id),
         },
+        { label: '复制对象', icon: CopyPlus, disabled: ro, run: duplicateSelectedShapes },
+        {
+          label: shape.locked ? '解锁对象' : '锁定对象',
+          icon: Lock,
+          disabled: ro,
+          run: toggleLockSelectedShapes,
+        },
         { label: '图形属性…', icon: SlidersHorizontal, run: () => (panel.value = '形状属性') },
         { divider: true },
         {
-          label: '对齐与旋转',
+          label: '对齐与分布',
           icon: RotateCw,
           disabled: ro,
           children: [
-            { label: '水平居中', icon: AlignHorizontalJustifyCenter, run: () => updateShape(shape.id, { x: Math.round((960 - shape.w) / 2) }) },
-            { label: '垂直居中', icon: AlignVerticalJustifyCenter, run: () => updateShape(shape.id, { y: Math.round((540 - shape.h) / 2) }) },
+            { label: '左对齐', run: () => arrangeShapes('alignLeft') },
+            { label: '水平居中', icon: AlignHorizontalJustifyCenter, run: () => arrangeShapes('alignCenter') },
+            { label: '右对齐', run: () => arrangeShapes('alignRight') },
             { divider: true },
-            { label: '旋转 90°', icon: RotateCw, run: () => updateShape(shape.id, { rot: ((shape.rot || 0) + 90) % 360 }) },
+            { label: '顶端对齐', run: () => arrangeShapes('alignTop') },
+            { label: '垂直居中', icon: AlignVerticalJustifyCenter, run: () => arrangeShapes('alignMiddle') },
+            { label: '底端对齐', run: () => arrangeShapes('alignBottom') },
+            { divider: true },
+            { label: '横向分布', disabled: multiCount < 3, run: () => arrangeShapes('distributeH') },
+            { label: '纵向分布', disabled: multiCount < 3, run: () => arrangeShapes('distributeV') },
+            { divider: true },
+            { label: '旋转 90°', icon: RotateCw, disabled: Boolean(shape.locked), run: () => updateShape(shape.id, { rot: ((shape.rot || 0) + 90) % 360 }) },
           ],
         },
         {
@@ -1748,12 +1916,14 @@ function openSlideMenu(e: MouseEvent, shape?: SlideShape) {
           icon: Layers,
           disabled: ro,
           children: [
-            { label: '置于顶层', run: () => reorderShape(shape.id, true) },
-            { label: '置于底层', run: () => reorderShape(shape.id, false) },
+            { label: '置于顶层', run: () => stepShapeOrder(shape.id, 'front') },
+            { label: '上移一层', run: () => stepShapeOrder(shape.id, 'forward') },
+            { label: '下移一层', run: () => stepShapeOrder(shape.id, 'backward') },
+            { label: '置于底层', run: () => stepShapeOrder(shape.id, 'back') },
           ],
         },
         { divider: true },
-        { label: '删除对象', icon: Trash2, accent: 'danger', shortcut: 'Del', disabled: ro, danger: true, run: () => deleteShape(shape.id) },
+        { label: '删除对象', icon: Trash2, accent: 'danger', shortcut: 'Del', disabled: ro || Boolean(shape.locked), danger: true, run: () => deleteShape(shape.id) },
       ],
     }
     return
@@ -1958,6 +2128,30 @@ async function action(k: string, arg = '') {
   }
   if (k === '导入XLSX' && sheet.value) {
     xlsxImportInput.value?.click()
+    return
+  }
+  if (k === '导出PPTX' && ppt.value) {
+    fileMessage('save')
+    return
+  }
+  if (k === '导入PPTX' && ppt.value) {
+    pptxImportInput.value?.click()
+    return
+  }
+  if (k === 'arrangeShape' && ppt.value) {
+    arrangeShapes(arg)
+    return
+  }
+  if (k === 'shapeOrder' && ppt.value && selectedShapeId.value) {
+    stepShapeOrder(selectedShapeId.value, (arg || 'front') as 'front' | 'back' | 'forward' | 'backward')
+    return
+  }
+  if (k === 'duplicateShape' && ppt.value) {
+    duplicateSelectedShapes()
+    return
+  }
+  if (k === 'toggleLockShape' && ppt.value) {
+    toggleLockSelectedShapes()
     return
   }
   if (k === 'tableStyle' && sheet.value) return applyTableStyle()
@@ -2229,19 +2423,17 @@ function handleOfficeFile(event: Event) {
   if (m.type === 'pptxPreview' && ppt.value && !readonly.value) {
     const imported = (m.values || {}) as Record<string, string>
     const targetSlides = Math.max(1, Number(imported.slides || 1))
-    let curSlides = Number(get('slides') || 1)
-    while (curSlides < targetSlides) {
-      curSlides++
-      setValue('slides', String(curSlides))
-    }
+    const curSlides = Number(get('slides') || 1)
     const ops: { target: string; value: string }[] = []
+    for (let n = curSlides + 1; n <= targetSlides; n++) {
+      ops.push({ target: 'slides', value: String(n) })
+    }
     for (const [k, v] of Object.entries(imported)) {
       if (k !== 'name' && k !== 'slides' && typeof v === 'string') ops.push({ target: k, value: v })
     }
     if (ops.length) {
-      for (let i = 0; i < ops.length; i += 240) {
-        batchValues(ops.slice(i, i + 240), '导入 PPTX')
-      }
+      batchValues(ops.slice(0, 250), '导入 PPTX')
+      selectSlide(1)
     }
     if (m.warnings?.length) error.value = m.warnings.join('；')
   }
@@ -3018,13 +3210,6 @@ const rightRailButtons = computed(() =>
           accept=".xlsx"
           @change="uploadOfficeBinary($event.target as HTMLInputElement)"
         />
-        <input
-          ref="pptxImportInput"
-          hidden
-          type="file"
-          accept=".pptx"
-          @change="uploadOfficeBinary($event.target as HTMLInputElement)"
-        />
         <div
           class="grid"
           ref="scroll"
@@ -3134,6 +3319,13 @@ const rightRailButtons = computed(() =>
         </div>
       </div>
       <template v-else-if="ppt">
+        <input
+          ref="pptxImportInput"
+          hidden
+          type="file"
+          accept=".pptx"
+          @change="uploadOfficeBinary($event.target as HTMLInputElement)"
+        />
         <div v-if="slideSorter && !presenting" class="slide-sorter" role="region" aria-label="幻灯片浏览视图">
           <div
             v-for="(id, idx) in orderedSlides"
@@ -3210,7 +3402,7 @@ const rightRailButtons = computed(() =>
                 'anim-' + slideAnim,
               ]"
               :style="{ zoom: Math.max(0.1, scale), ...slideBgStyle(slide) }"
-              @click.self="selectedShapeId = ''"
+              @click.self="clearShapeSelection()"
             >
               <textarea
                 :key="'title' + slide"
@@ -3270,10 +3462,23 @@ const rightRailButtons = computed(() =>
                 v-for="s in slideShapes"
                 :key="s.id"
                 class="slide-shape"
-                :class="[{ selected: selectedShapeId === s.id }, 'shape-' + s.kind]"
+                :class="[
+                  {
+                    selected: selectedShapeId === s.id || selectedShapeIds.includes(s.id),
+                    'multi-selected': selectedShapeIds.length > 1 && selectedShapeIds.includes(s.id),
+                    locked: Boolean(s.locked),
+                  },
+                  'shape-' + s.kind,
+                ]"
+                :data-shape-id="s.id"
+                :data-x="s.x"
+                :data-y="s.y"
+                :data-w="s.w"
+                :data-h="s.h"
+                :data-locked="s.locked ? '1' : '0'"
                 :style="shapeBox(s)"
                 @pointerdown.stop="startShapeDrag($event, s, 'move')"
-                @dblclick.stop="!readonly && s.kind !== 'image' && (editingShapeId = s.id)"
+                @dblclick.stop="!readonly && !s.locked && s.kind !== 'image' && (editingShapeId = s.id)"
                 @contextmenu.prevent.stop="openSlideMenu($event, s)"
               >
                 <img v-if="s.kind === 'image' && s.img" :src="s.img" alt="幻灯片图片" draggable="false" />
@@ -3373,7 +3578,12 @@ const rightRailButtons = computed(() =>
                   >
                 </template>
                 <span
-                  v-if="selectedShapeId === s.id && !readonly && !presenting"
+                  v-if="s.locked"
+                  class="shape-lock-badge"
+                  title="已锁定（解锁后可移动或删除）"
+                >🔒</span>
+                <span
+                  v-if="selectedShapeId === s.id && !s.locked && !readonly && !presenting"
                   class="shape-resize"
                   title="拖动调整大小"
                   @pointerdown.stop="startShapeDrag($event, s, 'resize')"
@@ -3984,29 +4194,35 @@ const rightRailButtons = computed(() =>
               />
             </label>
             <div class="prop-btns">
+              <button :disabled="readonly" @click="arrangeShapes('alignLeft')">左对齐</button>
+              <button :disabled="readonly" @click="arrangeShapes('alignCenter')">水平居中</button>
+              <button :disabled="readonly" @click="arrangeShapes('alignRight')">右对齐</button>
+              <button :disabled="readonly" @click="arrangeShapes('alignTop')">顶端对齐</button>
+              <button :disabled="readonly" @click="arrangeShapes('alignMiddle')">垂直居中</button>
+              <button :disabled="readonly" @click="arrangeShapes('alignBottom')">底端对齐</button>
+            </div>
+            <div class="prop-btns">
+              <button :disabled="readonly || selectedShapes.length < 3" @click="arrangeShapes('distributeH')">横向分布</button>
+              <button :disabled="readonly || selectedShapes.length < 3" @click="arrangeShapes('distributeV')">纵向分布</button>
               <button
-                :disabled="readonly"
-                @click="updateShape(selectedShape.id, { x: Math.round((960 - selectedShape.w) / 2) })"
-              >
-                水平居中
-              </button>
-              <button
-                :disabled="readonly"
-                @click="updateShape(selectedShape.id, { y: Math.round((540 - selectedShape.h) / 2) })"
-              >
-                垂直居中
-              </button>
-              <button
-                :disabled="readonly"
+                :disabled="readonly || Boolean(selectedShape.locked)"
                 @click="updateShape(selectedShape.id, { rot: ((selectedShape.rot || 0) + 90) % 360 })"
               >
                 旋转 90° ({{ selectedShape.rot || 0 }}°)
               </button>
             </div>
             <div class="prop-btns">
-              <button :disabled="readonly" @click="reorderShape(selectedShape.id, true)">置于顶层</button>
-              <button :disabled="readonly" @click="reorderShape(selectedShape.id, false)">置于底层</button>
-              <button :disabled="readonly" class="danger" @click="deleteShape(selectedShape.id)">删除</button>
+              <button :disabled="readonly" @click="stepShapeOrder(selectedShape.id, 'front')">置于顶层</button>
+              <button :disabled="readonly" @click="stepShapeOrder(selectedShape.id, 'forward')">上移一层</button>
+              <button :disabled="readonly" @click="stepShapeOrder(selectedShape.id, 'backward')">下移一层</button>
+              <button :disabled="readonly" @click="stepShapeOrder(selectedShape.id, 'back')">置于底层</button>
+            </div>
+            <div class="prop-btns">
+              <button :disabled="readonly" @click="duplicateSelectedShapes()">复制对象</button>
+              <button :disabled="readonly" @click="toggleLockSelectedShapes()">
+                {{ selectedShape.locked ? '解锁对象' : '锁定对象' }}
+              </button>
+              <button :disabled="readonly || Boolean(selectedShape.locked)" class="danger" @click="deleteShape(selectedShape.id)">删除</button>
             </div>
           </template>
           <p v-else>点击幻灯片上的对象可选中拖动、缩放或修改属性。</p>

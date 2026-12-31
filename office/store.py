@@ -304,6 +304,8 @@ def validate(fmt, target, value, state):
                             "color",
                             "fontSize",
                             "rot",
+                            "locked",
+                            "groupId",
                         }
                         and isinstance(item.get("id"), str)
                         and re.fullmatch(r"[\w-]{1,32}", item["id"])
@@ -345,7 +347,15 @@ def validate(fmt, target, value, state):
                         and not isinstance(item.get("rot", 0), bool)
                         and -360 <= item.get("rot", 0) <= 360
                         and isinstance(item.get("text", ""), str)
-                        and len(item.get("text", "")) <= 500,
+                        and len(item.get("text", "")) <= 500
+                        and isinstance(item.get("locked", False), bool)
+                        and (
+                            "groupId" not in item
+                            or (
+                                isinstance(item["groupId"], str)
+                                and re.fullmatch(r"[\w-]{1,32}", item["groupId"])
+                            )
+                        ),
                         "图形属性无效",
                     )
                     if item.get("kind") == "image":

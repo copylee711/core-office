@@ -51,6 +51,7 @@ names = [
     "office/paper_io.py",
     "office/docx_io.py",
     "office/xlsx_io.py",
+    "office/pptx_io.py",
     "src/Review.vue",
     "src/Ribbon.vue",
     "src/style.css",
@@ -72,11 +73,13 @@ names = [
     "scripts/academic_cases.mjs",
     "scripts/review_refine_cases.mjs",
     "scripts/excel_cases.mjs",
+    "scripts/ppt_cases.mjs",
     "scripts/office_tree.py",
     "tests/test_store.py",
     "tests/test_word.py",
     "tests/test_paper.py",
     "tests/test_xlsx.py",
+    "tests/test_pptx.py",
     "integration/test_homepage.py",
 ]
 notices = root / "dist/THIRD-PARTY-NOTICES.txt"
