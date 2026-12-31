@@ -1252,8 +1252,39 @@ function stepDecimal(delta: number) {
       <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'colRight')"><Columns2 />右侧插列</button>
       <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'delRow')"><Minus />删行</button>
       <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'delCol')"><Minus />删列</button>
+      <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'openDeleteCell')"><Trash2 />删除单元格</button>
       <button class="cmd" @click="word.run('selectTable')"><BoxSelect />全选表格</button>
       <button class="cmd danger" :disabled="!active" @click="word.run('tableOp', 'delTable')"><Trash2 />删表</button>
+      <label class="ribbon-dim"
+        >行高
+        <input
+          type="number"
+          aria-label="表格行高（厘米）"
+          :disabled="!active"
+          step="0.2"
+          min="0.6"
+          max="15"
+          :value="word.tableRowH ? Number((word.tableRowH * 2.54 / 96).toFixed(2)) : ''"
+          placeholder="自动"
+          @change="word.run('tableOp', 'setRowH:' + Math.round(Number(($event.target as HTMLInputElement).value) * 96 / 2.54))"
+        />cm</label
+      >
+      <label class="ribbon-dim"
+        >列宽
+        <input
+          type="number"
+          aria-label="表格列宽（厘米）"
+          :disabled="!active"
+          step="0.2"
+          min="0.8"
+          max="20"
+          :value="word.tableColW ? Number((word.tableColW * 2.54 / 96).toFixed(2)) : ''"
+          placeholder="自动"
+          @change="word.run('tableOp', 'setColW:' + Math.round(Number(($event.target as HTMLInputElement).value) * 96 / 2.54))"
+        />cm</label
+      >
+      <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'distributeRows')">分布行</button>
+      <button class="cmd" :disabled="!active" @click="word.run('tableOp', 'distributeCols')">分布列</button>
       <button class="cmd" :disabled="!active" @click="toggleMenu('shading', $event)"><PaintBucket />底纹</button>
       <button
         v-for="(icon, k) in { left: AlignLeft, center: AlignCenter, right: AlignRight }"
@@ -1646,7 +1677,7 @@ function stepDecimal(delta: number) {
       </button>
     </div>
     <div v-else-if="menu==='tableSelect'" class="pop pop-menu" :style="popStyle">
-      <button v-for="[label,key] in [['表格','selectTable'],['行','selectRow'],['单元格','selectCell']]" :key="key"
+      <button v-for="[label,key] in [['表格','selectTable'],['列','selectCol'],['行','selectRow'],['单元格','selectCell']]" :key="key"
         @click="(word.run(key),menu='')">{{label}}</button>
     </div>
     <div v-else-if="menu==='tableOptions'" class="pop pop-menu table-options" :style="popStyle">

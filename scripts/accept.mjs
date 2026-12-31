@@ -60,6 +60,10 @@ try {
     const { checkPaper } = await import('./paper_cases.mjs')
     await checkPaper(open, shot, python)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--table-cases')) {
+    const { checkTableCases } = await import('./table_cases.mjs')
+    await checkTableCases(open, shot, python)
+    assert.deepEqual(errors, [])
   } else await runFullSuite()
   async function runFullSuite() {
   const a = await open('docx')

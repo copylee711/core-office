@@ -23,6 +23,8 @@ export const word = reactive({
   pictureAlign: '',
   cellSpan: 1,
   cellRowSpan: 1,
+  tableRowH: 0,
+  tableColW: 0,
   canMerge: false,
   canMergeDown: false,
   hasTableRectSel: false,

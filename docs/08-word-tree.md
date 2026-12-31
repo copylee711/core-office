@@ -64,6 +64,8 @@ N08/N10–12 复测了六位置菜单、总页数、罗马数字从 7 开始、�
 
 N05 同段插入两条链接，验证浮层打开时正文纵坐标不变、编辑后另一端同步、移除第一条后第二条仍存在。复制用测试替身核对目标地址，未写系统剪贴板。
 
+T03/T04/T06/T07/T08/T21 运行 `npm run accept -- --table-cases` 在 1440×900 与 390×844 完成双端回归：整列选择与列级对齐同步、`DeleteCellDialog` 居中弹窗（左移、上移、整行、整列及撤销保护）、普通格默认 2×1 与两行合并格默认 2×2 改 1×2 拆分、Tab 跳过 `vmerge-continue` 续行、厘米行高/列宽输入、分布行/分布列与刷新持久化，并导出 `output/playwright/table-edited.docx` 校验 `w:trHeight` 与非等宽 `w:tcW` 再导入一致。`tests/test_word.py::test_table_row_height_and_column_width_roundtrip` 已覆盖边界与往返。桌面 Word 实开与官方网页版表格弹窗同状态对照待补（内置浏览器当前无法访问 `word-edit.officeapps.live.com` 跨站框架）。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题
@@ -80,7 +82,7 @@ N05 同段插入两条链接，验证浮层打开时正文纵坐标不变、编�
 
 ### 第二批，核实现有改动，再决定补什么
 
-- [Word.vue](../src/Word.vue)、[SplitCellDialog.vue](../src/SplitCellDialog.vue)、[wordModel.ts](../src/wordModel.ts) 已有纵向跨度、矩形选择与弹窗。旧抽查中“普通格禁用、合并后直接拆”只作复现线索。先跑 T06/T07，再补 T03 整列选择、T04 删除移位、T08 分布。插表与拆分的 63 列来自网页提示，不能据此放宽本地模型限制。
+- **表格批次（T03/T04/T06/T07/T08/T21）已完成本地实现与 `--table-cases` 宽窄屏验收**（含整列选择、删除单元格移位弹窗、厘米行高/列宽、分布行/分布列及 `w:trHeight`/`w:tcW` 往返）。下一步按原计划核实桌面 Word 打开 `table-edited.docx` 效果，并继续下一批 `I01–I04` 图片拖动/缩放/重载专项验收（`--image-cases`）与 `E01–E07` 公式嵌套/往返专项验收。
 - I01–I04 已见浮动移动、缩放、旋转、图层和裁剪路径。核拖动实际坐标、图文重排、缩放与重载后位置。[docx_io.py](../office/docx_io.py) 已含 vMerge、浮动图片和插删修订读写代码。旧文中“拒绝导入”要按样本复测。
 - E01–E07 在 [InsertTools.vue](../src/InsertTools.vue)、[equation.ts](../src/equation.ts)、[equation.py](../office/equation.py)。已有多类模板和槽位，优先核嵌套编辑、过期选区保护与原生 OMML 往返。电子表格 formula.ts 不负责 Word 公式。
 

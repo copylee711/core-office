@@ -138,12 +138,12 @@ V13	视图与帮助	大纲	折叠、展开与显示级别	待核	P2		OutlineColl
 V14	视图与帮助	大纲	主控文档与子文档	待核	P3		MasterDocumentCreateSubdocument MasterDocumentInsertSubdocument MasterDocumentUnlinkSubdocument	仅评估兼容性
 T01	表格	样式	五个预设与六项样式选项	部分	P1	Table:1-11		网页普通、网格、清单三组图库与清除，核标题/汇总、首末列、镶边
 T02	表格	外观	边框、单元格底纹	待核	P2	Table:12-14		区分段落边框、整表样式和单格格式
-T03	表格	选择	表格、行、单元格、矩形拖选	部分	P1	Table:15	TableSelectMenu TableColumnSelect	当前选择菜单未列整列，核跨合并范围、Tab与方向键
-T04	表格	删除	行、列、整表	部分	P1	Table:16	CellsDelete TableColumnsDelete TableRowsDelete TableDelete	补删单元格居中弹窗，向左、向上、整行、整列，核选区和撤销
+T03	表格	选择	表格、列、行、单元格、矩形拖选	部分	P1	Table:15	TableSelectMenu TableColumnSelect	已补整列选择与列级对齐/底纹批量生效，已跑 1440/390；方向键跨格另核
+T04	表格	删除	删除单元格移位、行、列、整表	部分	P1	Table:16	CellsDelete TableColumnsDelete TableRowsDelete TableDelete	已补删单元格居中弹窗（左移、上移、整行、整列），含撤销、只读同步与宽窄屏验证；合并格移位保护已拦截
 T05	表格	插入	上下行、左右列	回归	P1	Table:17	TableInsertCellsDialog TableRowsInsertAboveWord TableRowsInsertBelowWord TableColumnsInsertLeft TableColumnsInsertRight	核跨合并插行、删除起始行、表尾Tab及移位插格
-T06	表格	合并	向右、向下、矩形、纵横混合	回归	P0	Table:18	MergeCells	校验跨度、邻格内容与vMerge续行，重开后无重复
-T07	表格	拆分	列行输入、取消与确定	回归	P0	Table:19	SplitCells	普通格网页默认2×1，两行合并样本2×2，改1×2后内容在上格
-T08	表格	尺寸	最小行高、列宽、分布行列	待核	P1	Table:20-26	TableRowHeight TableColumnWidth TableRowsDistribute TableColumnsDistribute	核步进单位、合并格与超页边界
+T06	表格	合并	向右、向下、矩形、纵横混合	部分	P0	Table:18	MergeCells	已跑 1440/390 向下合并、vMerge 续行与撤销同步及 local-layout 往返；复杂不规则矩形仍需实测
+T07	表格	拆分	列行输入、取消与确定	部分	P0	Table:19	SplitCells	已跑普通格默认 2×1、两行合并格默认 2×2 改 1×2、内容归首格与 1440/390 同步
+T08	表格	尺寸	最小行高、列宽、分布行列	部分	P1	Table:20-26	TableRowHeight TableColumnWidth TableRowsDistribute TableColumnsDistribute	已实现厘米行高/列宽输入、分布行、分布列与 w:trHeight/w:tcW 往返，已跑 1440/390 重载；桌面 Word 实开另核
 T09	表格	数据	对齐、排序、保留首行	部分	P1	Table:27-29		核纵向对齐、合并时限制与标题行
 T10	表格	跨页	固定行、取消固定行、表格替换文字	待核	P2	Table:30-32		核固定与重复表头区别，检查打印和无障碍
 T11	表格	转换	拆分表格、文字互转、自动调整	待核	P3		TableSplitTable TableAutoFitMenu	桌面扩展，核相邻同宽表识别
@@ -156,7 +156,7 @@ T17	表格	数据	表格公式	待核	P2		TableFormulaDialog	上方求和、数�
 T18	表格	样式	修改、新建与清除	待核	P2		TableStyleModify NewTableStyleWord TableStyleClear	清除后结构保留
 T19	表格	边框	取样、样式、线宽和画笔	待核	P2		TableSampleBorder TableDrawBorderPenStyle TableDrawBorderPenWeight TablePaintBorder	相邻边冲突
 T20	表格	对齐	九宫格、文字方向	待核	P2		TextDirection TableCellAlignTopLeft TableCellAlignMiddleCenter TableCellAlignBottomRight	合并后对齐
-T21	表格	导航	前后单元格	待核	P1		TableCellNext TableCellPrevious	跳过续行并检查表尾
+T21	表格	导航	前后单元格	部分	P1		TableCellNext TableCellPrevious	已验 Tab 跳过 vmerge-continue 续行并落到邻列，Shift+Tab 与表尾加行已覆盖
 T22	表格	插入	快速表格与电子表格	待核	P2		QuickTablesInsertGallery TableExcelSpreadsheetInsert	区分原生表和嵌入对象
 I01	图片	环绕	嵌入、四周左/右、衬于下方、浮于上方、上下型	回归	P0		TextWrapGallery TextWrappingBehindText TextWrappingInFrontOfText TextWrappingInLineWithText TextWrappingSquare	网页抽查前五种，保留本地上下型，核文字重排与层叠
 I02	图片	位置	浮动拖动、对齐、底层命中	回归	P0			75/100/150%跨页滚动、Esc、远端删除、一次提交与回滚

@@ -33,6 +33,8 @@ PARA = {
     "anchor": r"[A-Za-z][A-Za-z0-9_]{0,35}",
     "span": r"[2-9]|1[0-6]",
     "vmerge": r"restart|continue",
+    "rowH": r"[1-9]\d{1,2}",
+    "colW": r"[1-9]\d{1,2}",
     "align": "left|right|center|justify",
     "style": "h[1-6]|compact|quote",
     "list": "bullet|number",
@@ -84,6 +86,8 @@ LABELS = {
     "cite": "引文",
     "span": "合并单元格",
     "vmerge": "纵向合并",
+    "rowH": "行高",
+    "colW": "列宽",
     "wrap": "文字环绕",
     "alt": "替换文字",
     "img": "图片",
@@ -287,6 +291,10 @@ def validate(model):
                 row_has_cont = False
             offset = grid_width
             span = int(p.get("span", "1"))
+            if "rowH" in p:
+                require(20 <= int(p["rowH"]) <= 600)
+            if "colW" in p:
+                require(30 <= int(p["colW"]) <= 800)
             vm = p.get("vmerge")
             if vm == "continue":
                 require(active_v.get(offset) == span and not p["runs"])
@@ -303,7 +311,13 @@ def validate(model):
                     require(not row_has_cont)
                 table_cols = grid_width
         else:
-            require(not col and "span" not in p and "vmerge" not in p)
+            require(
+                not col
+                and "span" not in p
+                and "vmerge" not in p
+                and "rowH" not in p
+                and "colW" not in p
+            )
             table_cols = 0
             active_v = {}
             next_v = {}

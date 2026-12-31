@@ -905,3 +905,35 @@ def test_ten_equation_categories_omml_roundtrip():
         pm, _ = read_docx(probe.read_bytes())
         re_pm, _ = read_docx(write_docx(pm))
         assert re_pm == pm
+
+
+def test_table_row_height_and_column_width_roundtrip():
+    model = {
+        "page": word.PAGE.copy(),
+        "blocks": [
+            {"cell": "1/3", "rowH": "68", "colW": "300", "runs": [{"t": "宽列"}]},
+            {"cell": "2/3", "colW": "140", "runs": [{"t": "中列"}]},
+            {"cell": "3/3", "colW": "120", "runs": [{"t": "窄列"}]},
+            {"cell": "1/3", "rowH": "44", "colW": "300", "runs": [{"t": "甲"}]},
+            {"cell": "2/3", "colW": "140", "runs": [{"t": "乙"}]},
+            {"cell": "3/3", "colW": "120", "runs": [{"t": "丙"}]},
+        ],
+    }
+    word.validate(model)
+    raw = write_docx(model)
+    xml = ZipFile(BytesIO(raw)).read("word/document.xml").decode()
+    assert 'w:trHeight w:val="1020"' in xml
+    assert 'w:tcW w:w="4500"' in xml
+    restored, warnings = read_docx(raw)
+    assert not warnings
+    assert restored == model
+
+    # Out-of-range and non-table rowH/colW must fail validation.
+    for bad in (
+        {"page": word.PAGE.copy(), "blocks": [{"rowH": "50", "runs": [{"t": "正文"}]}]},
+        {"page": word.PAGE.copy(), "blocks": [{"colW": "120", "runs": [{"t": "正文"}]}]},
+        {"page": word.PAGE.copy(), "blocks": [{"cell": "1/1", "rowH": "10", "runs": []}]},
+        {"page": word.PAGE.copy(), "blocks": [{"cell": "1/1", "colW": "15", "runs": []}]},
+    ):
+        with pytest.raises(ValueError):
+            word.validate(bad)

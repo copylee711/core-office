@@ -185,12 +185,13 @@ export const schema = new Schema({
     cell: {
       content: 'paragraph',
       isolating: true,
-      attrs: { span: { default: 1 }, vmerge: { default: '' } },
+      attrs: { span: { default: 1 }, vmerge: { default: '' }, colW: { default: '' } },
       toDOM: (n) => [
         'div',
         {
           class: 'table-cell' + (n.attrs.vmerge ? ' vmerge-' + n.attrs.vmerge : ''),
           'data-vmerge': n.attrs.vmerge || undefined,
+          'data-colw': n.attrs.colW || undefined,
           style: 'grid-column:span ' + n.attrs.span,
         },
         0,
@@ -200,7 +201,30 @@ export const schema = new Schema({
       group: 'block',
       content: 'cell+',
       isolating: true,
-      toDOM: () => ['div', { class: 'table-row' }, 0],
+      attrs: { rowH: { default: '' } },
+      toDOM: (n) => {
+        const css: string[] = []
+        if (n.attrs.rowH) css.push('min-height:' + n.attrs.rowH + 'px')
+        const tracks: string[] = []
+        let hasCustomW = false
+        n.forEach((cell) => {
+          const sp = Number(cell.attrs.span || 1)
+          const cw = Number(cell.attrs.colW || 0)
+          if (cw > 0) hasCustomW = true
+          const unit = cw > 0 ? Math.max(30, Math.round(cw / sp)) : 120
+          for (let k = 0; k < sp; k++) tracks.push(`minmax(0, ${unit}fr)`)
+        })
+        if (hasCustomW && tracks.length) css.push('grid-template-columns:' + tracks.join(' '))
+        return [
+          'div',
+          {
+            class: 'table-row',
+            'data-rowh': n.attrs.rowH || undefined,
+            style: css.join(';') || undefined,
+          },
+          0,
+        ]
+      },
     },
     text: { group: 'inline' },
     br: { inline: true, group: 'inline', selectable: false, toDOM: () => ['br'], parseDOM: [{ tag: 'br' }] },
@@ -346,6 +370,7 @@ export const schema = new Schema({
 export function fromModel(model: WordModel) {
   const blocks: PMNode[] = []
   let row: PMNode[] = []
+  let rowHeight = ''
   for (const p of model.blocks) {
     const text: PMNode[] = []
     for (const r of p.runs) {
@@ -368,11 +393,18 @@ export function fromModel(model: WordModel) {
     }
     const block = schema.nodes.paragraph.create(p, text)
     if (p.cell) {
-      row.push(schema.nodes.cell.create({ span: Number(p.span || 1), vmerge: String(p.vmerge || '') }, block))
+      if (String(p.cell).startsWith('1/')) rowHeight = String(p.rowH || '')
+      row.push(
+        schema.nodes.cell.create(
+          { span: Number(p.span || 1), vmerge: String(p.vmerge || ''), colW: String(p.colW || '') },
+          block,
+        ),
+      )
       const [i, n] = String(p.cell).split('/')
       if (i === n) {
-        blocks.push(schema.nodes.row.create(null, row))
+        blocks.push(schema.nodes.row.create(rowHeight ? { rowH: rowHeight } : null, row))
         row = []
+        rowHeight = ''
       }
     } else blocks.push(block)
   }
@@ -398,8 +430,10 @@ export function toModel(doc: PMNode, page: Layout): WordModel {
       node.forEach((cell, _, index) => {
         if (cell.firstChild) {
           pack(cell.firstChild, index + 1 + '/' + node.childCount)
+          if (index === 0 && node.attrs.rowH) blocks[blocks.length - 1].rowH = String(node.attrs.rowH)
           if (cell.attrs.span > 1) blocks[blocks.length - 1].span = String(cell.attrs.span)
           if (cell.attrs.vmerge) blocks[blocks.length - 1].vmerge = String(cell.attrs.vmerge)
+          if (cell.attrs.colW) blocks[blocks.length - 1].colW = String(cell.attrs.colW)
         }
       })
     } else if (node.isTextblock) pack(node)

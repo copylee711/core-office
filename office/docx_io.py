@@ -606,10 +606,17 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
             if el._tbl.xpath(".//w:tbl"):
                 raise ValueError("暂不支持嵌套表格，原稿未修改")
             table_rows = []
+            raw_widths = []
             for tr in el._tbl.findall(qn("w:tr")):
                 tcs = tr.findall(qn("w:tc"))
                 if not tcs:
                     continue
+                tr_h_el = tr.find(qn("w:trPr") + "/" + qn("w:trHeight"))
+                row_h = None
+                if tr_h_el is not None:
+                    h_val = tr_h_el.get(qn("w:val"))
+                    if h_val and h_val.isdigit():
+                        row_h = max(20, min(600, round(int(h_val) / 15)))
                 row_blocks = []
                 offset = 0
                 for i, tc in enumerate(tcs, 1):
@@ -620,11 +627,23 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                     if vm_els:
                         vval = vm_els[0].get(qn("w:val"))
                         vmerge = "restart" if vval == "restart" else "continue"
+                    tc_w_el = tc.find(qn("w:tcPr") + "/" + qn("w:tcW"))
+                    w_px = None
+                    if (
+                        tc_w_el is not None
+                        and tc_w_el.get(qn("w:type"), "dxa") == "dxa"
+                        and (tc_w_el.get(qn("w:w")) or "").isdigit()
+                    ):
+                        raw_w = round(int(tc_w_el.get(qn("w:w"))) / 15)
+                        if 30 <= raw_w <= 800:
+                            w_px = raw_w
                     cell_attrs = {}
                     if span > 1:
                         cell_attrs["span"] = str(span)
                     if vmerge:
                         cell_attrs["vmerge"] = vmerge
+                    if i == 1 and row_h is not None:
+                        cell_attrs["rowH"] = str(row_h)
                     runs = []
                     if vmerge != "continue":
                         p_els = tc.findall(qn("w:p"))
@@ -653,9 +672,11 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                                         and "img" not in r
                                         and "math" not in r
                                         and "cite" not in r
+                                        and "paper" not in r
                                         and "img" not in runs[-1]
                                         and "math" not in runs[-1]
                                         and "cite" not in runs[-1]
+                                        and "paper" not in runs[-1]
                                         and {
                                             k: v
                                             for k, v in runs[-1].items()
@@ -666,15 +687,17 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                                         runs[-1]["t"] += r["t"]
                                     else:
                                         runs.append(r)
-                    row_blocks.append(
-                        (
-                            offset,
-                            span,
-                            {**cell_attrs, "cell": f"{i}/{len(tcs)}", "runs": runs},
-                        )
-                    )
+                    blk = {**cell_attrs, "cell": f"{i}/{len(tcs)}", "runs": runs}
+                    if w_px is not None:
+                        raw_widths.append((blk, w_px, span))
+                    row_blocks.append((offset, span, blk))
                     offset += span
                 table_rows.append(row_blocks)
+            if raw_widths:
+                per_col = [w / max(1, sp) for _, w, sp in raw_widths]
+                if max(per_col) - min(per_col) > 6:
+                    for blk, w_px, _ in raw_widths:
+                        blk["colW"] = str(w_px)
             # Clean up any lone vmerge="restart" that has no matching continue below,
             # or orphan continue without an active origin above.
             for r_idx, row_blocks in enumerate(table_rows):
@@ -1156,12 +1179,24 @@ def write_docx(model, revisions=None):
                     )
                     col_dxa = max(600, usable_dxa // width)
                 tr_el = OxmlElement("w:tr")
+                if block.get("rowH"):
+                    tr_pr = OxmlElement("w:trPr")
+                    tr_h = OxmlElement("w:trHeight")
+                    tr_h.set(qn("w:val"), str(int(block["rowH"]) * 15))
+                    tr_h.set(qn("w:hRule"), "atLeast")
+                    tr_pr.append(tr_h)
+                    tr_el.append(tr_pr)
                 table._tbl.append(tr_el)
             span = int(block.get("span", 1))
             tc = OxmlElement("w:tc")
             tc_pr = OxmlElement("w:tcPr")
             tc_w = OxmlElement("w:tcW")
-            tc_w.set(qn("w:w"), str(col_dxa * span))
+            tc_w.set(
+                qn("w:w"),
+                str(int(block["colW"]) * 15)
+                if block.get("colW")
+                else str(col_dxa * span),
+            )
             tc_w.set(qn("w:type"), "dxa")
             tc_pr.append(tc_w)
             if span > 1:

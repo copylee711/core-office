@@ -46,3 +46,11 @@ C05 C18	Core	交叉引用宽屏	paper-ref-1440.png
 C05 C18	Core	交叉引用窄屏	paper-ref-390.png
 H12 C01 C02 C18	Core	论文重载与页码宽屏	paper-result-1440.png
 H12 C01 C02 C18	Core	论文重载与页码窄屏	paper-result-390.png
+T03	Core	整列选择宽屏	table-col-select-1440.png
+T03	Core	整列选择窄屏	table-col-select-390.png
+T04	Core	删除单元格弹窗宽屏	table-delete-cell-1440.png
+T04	Core	删除单元格弹窗窄屏	table-delete-cell-390.png
+T06 T07	Core	拆分单元格弹窗宽屏	table-split-1440.png
+T06 T07	Core	拆分单元格弹窗窄屏	table-split-390.png
+T08	Core	表格行高列宽宽屏	table-size-1440.png
+T08	Core	表格行高列宽窄屏	table-size-390.png

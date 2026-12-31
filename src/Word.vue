@@ -71,6 +71,7 @@ import {
 import ParagraphDialog from './ParagraphDialog.vue'
 import FontDialog from './FontDialog.vue'
 import SplitCellDialog from './SplitCellDialog.vue'
+import DeleteCellDialog, { type DeleteCellAction } from './DeleteCellDialog.vue'
 import DrawPad from './DrawPad.vue'
 import { panel } from './session'
 import {
@@ -94,6 +95,7 @@ const linkDialog = ref<{ text: string; url: string; from: number; to: number } |
 const ctxMenu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
 const tableHandle = ref<{ top: number; left: number } | null>(null)
 const splitDialog = ref<{ defaultCols: number; defaultRows: number; maxCols: number } | null>(null)
+const deleteCellDialog = ref(false)
 type PicOverlay = {
   pos: number
   left: number
@@ -965,6 +967,12 @@ function selection() {
       const origin = curCell ? tg.grid[curCell.originRowIdx]?.[curCell.colStart] ?? curCell : undefined
       word.cellSpan = origin?.spanCols ?? 1
       word.cellRowSpan = origin?.spanRows ?? 1
+      const curRowNode = s.doc.child(ctx.rowIndex)
+      const curRowDom = view.nodeDOM(ctx.rowPositions[ctx.rowIndex]) as HTMLElement | null
+      const curCellDom = origin ? (view.nodeDOM(origin.cellPos) as HTMLElement | null) : null
+      word.tableRowH = Number(curRowNode.attrs.rowH || 0) || Math.round(curRowDom?.offsetHeight || 0)
+      word.tableColW =
+        Number(origin?.cellNode.attrs.colW || 0) || Math.round(curCellDom?.offsetWidth || 0)
       const ts = tableSel.value
       const hasRect = Boolean(
         ts && ts.start === ctx.start && ts.end === ctx.end && (ts.r2 > ts.r1 || ts.c2 > ts.c1),
@@ -1008,6 +1016,8 @@ function selection() {
   } else {
     word.cellSpan = 1
     word.cellRowSpan = 1
+    word.tableRowH = 0
+    word.tableColW = 0
     word.canMerge = false
     word.canMergeDown = false
     word.hasTableRectSel = false
@@ -1101,6 +1111,49 @@ function format(k: string, v: string) {
   const { state: s } = view,
     { from, to, empty } = s.selection
   const tr = s.tr
+  // Apply paragraph/cell formatting across all cells in an active multi-cell rectangle selection (e.g., whole column).
+  const ts = tableSel.value
+  if (
+    ts &&
+    (ts.r2 > ts.r1 || ts.c2 > ts.c1) &&
+    ts.start < s.doc.childCount &&
+    ts.end < s.doc.childCount &&
+    s.doc.child(ts.start).type.name === 'row' &&
+    s.doc.child(ts.end).type.name === 'row' &&
+    !schema.marks[k] &&
+    k !== 'reset'
+  ) {
+    const tg = buildTableGrid(s.doc, ts.start, ts.end)
+    for (const c of tg.cells) {
+      if (
+        c.isOrigin &&
+        c.rowIdx >= ts.r1 &&
+        c.rowIdx <= ts.r2 &&
+        c.colStart >= ts.c1 &&
+        c.colStart + c.spanCols - 1 <= ts.c2
+      ) {
+        const pPos = c.cellPos + 1
+        const node = c.cellNode.child(0)
+        const attrs = { ...node.attrs }
+        if (k === 'indent') {
+          const n = Math.max(0, Math.min(240, Number(attrs.indent) + Number(v)))
+          attrs.indent = n ? String(n) : ''
+        } else if (k === 'style') {
+          attrs.style = v
+          attrs.list = ''
+        } else if (k === 'list') {
+          attrs.style = ''
+          attrs.list = attrs.list === v ? '' : v
+        } else if (k === 'border') {
+          attrs.border = attrs.border === v ? '' : v
+        } else attrs[k] = v
+        tr.setNodeMarkup(pPos, undefined, attrs)
+      }
+    }
+    if (tr.docChanged) view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
   if (k === 'reset' || schema.marks[k]) {
     const keys = k === 'reset' ? markKeys : [k]
     for (const key of keys) {
@@ -1611,6 +1664,87 @@ function applySplit(targetCols: number, targetRows: number) {
   view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
   view.focus()
 }
+function applyDeleteCell(action: DeleteCellAction) {
+  deleteCellDialog.value = false
+  if (readonly.value) return
+  if (action === 'delRow' || action === 'delCol') {
+    tableOp(action)
+    return
+  }
+  const ctx = tableContext()
+  if (!ctx) return
+  const { s, rowIndex, colIndex, start, end, rowPositions } = ctx
+  const tg = buildTableGrid(s.doc, start, end)
+  const relRow = rowIndex - start
+  const curCell = tg.cells.find((c) => c.rowIdx === relRow && c.cellIdx === colIndex)
+  if (!curCell) return
+  const tr = s.tr
+  if (action === 'shiftLeft') {
+    const rowNode = s.doc.child(rowIndex)
+    let hasMerge = false
+    for (let c = colIndex; c < rowNode.childCount; c++) {
+      const cell = rowNode.child(c)
+      if (cell.attrs.span > 1 || cell.attrs.vmerge) hasMerge = true
+    }
+    if (hasMerge) {
+      error.value = '当前行包含合并单元格，请先拆分后再左移单元格'
+      return
+    }
+    const rebuilt: ReturnType<typeof schema.node>[] = []
+    for (let c = 0; c < rowNode.childCount; c++) {
+      const orig = rowNode.child(c)
+      if (c < colIndex) rebuilt.push(orig)
+      else if (c < rowNode.childCount - 1)
+        rebuilt.push(schema.nodes.cell.create(orig.attrs, rowNode.child(c + 1).child(0)))
+      else rebuilt.push(schema.nodes.cell.create(orig.attrs, schema.nodes.paragraph.create()))
+    }
+    const newRow = schema.nodes.row.create(rowNode.attrs, rebuilt)
+    tr.replaceWith(rowPositions[rowIndex], rowPositions[rowIndex] + rowNode.nodeSize, newRow)
+    let fPos = rowPositions[rowIndex] + 1
+    for (let c = 0; c < colIndex; c++) fPos += rebuilt[c].nodeSize
+    tr.setSelection(TextSelection.create(tr.doc, fPos + 2))
+  } else if (action === 'shiftUp') {
+    const colStart = curCell.colStart
+    let hasMerge = false
+    for (let r = relRow; r < tg.rows; r++) {
+      const cell = tg.grid[r]?.[colStart]
+      if (!cell || cell.spanCols > 1 || cell.vmerge) hasMerge = true
+    }
+    if (hasMerge) {
+      error.value = '当前列包含合并单元格，请先拆分后再上移单元格'
+      return
+    }
+    const newRows: ReturnType<typeof schema.node>[] = []
+    for (let r = relRow; r < tg.rows; r++) {
+      const rowNode = s.doc.child(start + r)
+      const rebuilt: ReturnType<typeof schema.node>[] = []
+      rowNode.forEach((cell, _, ci) => {
+        const gridEntry = tg.cells.find((x) => x.rowIdx === r && x.cellIdx === ci)
+        if (gridEntry && gridEntry.colStart === colStart) {
+          const below = r + 1 < tg.rows ? tg.grid[r + 1]?.[colStart] : undefined
+          rebuilt.push(
+            schema.nodes.cell.create(
+              cell.attrs,
+              below ? below.cellNode.child(0) : schema.nodes.paragraph.create(),
+            ),
+          )
+        } else {
+          rebuilt.push(cell)
+        }
+      })
+      newRows.push(schema.nodes.row.create(rowNode.attrs, rebuilt))
+    }
+    const from = rowPositions[start + relRow]
+    const to = rowPositions[end] + s.doc.child(end).nodeSize
+    tr.replaceWith(from, to, newRows)
+    let fPos = from + 1
+    for (let c = 0; c < colIndex; c++) fPos += newRows[0].child(c).nodeSize
+    tr.setSelection(TextSelection.create(tr.doc, fPos + 2))
+  }
+  tableSel.value = null
+  view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
+  view.focus()
+}
 function tableOp(op: string) {
   const ctx = tableContext()
   if (!ctx) return
@@ -1621,6 +1755,84 @@ function tableOp(op: string) {
   const origin = curCell ? tg.grid[curCell.originRowIdx]?.[curCell.colStart] ?? curCell : undefined
   const tr = s.tr
 
+  if (op === 'openDeleteCell') {
+    deleteCellDialog.value = true
+    return
+  }
+  if (op.startsWith('setRowH:')) {
+    const px = Math.round(Number(op.slice(8)))
+    if (!Number.isFinite(px) || px < 20 || px > 600) {
+      error.value = '行高范围应为 0.6 至 15 厘米'
+      return
+    }
+    const ts = tableSel.value
+    const rFrom = ts && ts.start === start && ts.end === end ? start + ts.r1 : rowIndex
+    const rTo = ts && ts.start === start && ts.end === end ? start + ts.r2 : rowIndex
+    for (let r = rFrom; r <= rTo; r++) {
+      const rn = s.doc.child(r)
+      tr.setNodeMarkup(rowPositions[r], undefined, { ...rn.attrs, rowH: String(px) })
+    }
+    view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
+  if (op.startsWith('setColW:')) {
+    if (!origin) return
+    const px = Math.round(Number(op.slice(8)))
+    if (!Number.isFinite(px) || px < 30 || px > 800) {
+      error.value = '列宽范围应为 0.8 至 20 厘米'
+      return
+    }
+    const usable = Math.max(240, word.layout.w - word.layout.left - word.layout.right)
+    const defaultUnit = Math.max(40, Math.round(usable / cols))
+    // Compute current per-logical-column widths so modifying one column keeps others stable.
+    const colWidths = Array.from({ length: cols }, (_, ci) => {
+      for (let r = 0; r < tg.rows; r++) {
+        const entry = tg.grid[r]?.[ci]
+        if (entry && entry.cellNode.attrs.colW) {
+          return Math.max(30, Math.round(Number(entry.cellNode.attrs.colW) / entry.spanCols))
+        }
+      }
+      return defaultUnit
+    })
+    const unitPx = Math.max(30, Math.round(px / origin.spanCols))
+    for (let c = origin.colStart; c < origin.colStart + origin.spanCols; c++) colWidths[c] = unitPx
+    for (const c of tg.cells) {
+      let sum = 0
+      for (let k = c.colStart; k < c.colStart + c.spanCols; k++) sum += colWidths[k]
+      const clamped = Math.max(30, Math.min(800, sum))
+      tr.setNodeMarkup(c.cellPos, undefined, { ...c.cellNode.attrs, colW: String(clamped) })
+    }
+    view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
+  if (op === 'distributeRows') {
+    let totalH = 0
+    for (let r = start; r <= end; r++) {
+      const rn = s.doc.child(r)
+      const dom = view.nodeDOM(rowPositions[r]) as HTMLElement | null
+      totalH += Number(rn.attrs.rowH || 0) || Math.round(dom?.offsetHeight || 36)
+    }
+    const avg = Math.max(24, Math.min(400, Math.round(totalH / tg.rows)))
+    for (let r = start; r <= end; r++) {
+      const rn = s.doc.child(r)
+      tr.setNodeMarkup(rowPositions[r], undefined, { ...rn.attrs, rowH: String(avg) })
+    }
+    view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
+  if (op === 'distributeCols') {
+    for (const c of tg.cells) {
+      if (c.cellNode.attrs.colW) {
+        tr.setNodeMarkup(c.cellPos, undefined, { ...c.cellNode.attrs, colW: '' })
+      }
+    }
+    if (tr.docChanged) view.dispatch(tr.setMeta('immediate', true))
+    view.focus()
+    return
+  }
   if (op === 'openSplit' || op === 'split') {
     if (!origin) return
     const maxCols = Math.max(1, Math.min(16, 16 - (cols - origin.spanCols)))
@@ -2297,9 +2509,30 @@ async function run(k: string, v = '') {
     const ctx=tableContext()
     if(!ctx)return
     const {s,rowIndex,rowPositions}=ctx
+    tableSel.value = null
     const a=k==='selectRow'? rowPositions[rowIndex]+3 : s.selection.$from.start()
     const b=k==='selectRow'? rowPositions[rowIndex]+s.doc.child(rowIndex).nodeSize-3 : s.selection.$from.end()
     view.dispatch(s.tr.setSelection(TextSelection.create(s.doc,a,b)))
+    view.focus()
+    return
+  }
+  if (k === 'selectCol') {
+    const ctx = tableContext()
+    if (!ctx) return
+    const { s, rowIndex, colIndex, start, end } = ctx
+    const tg = buildTableGrid(s.doc, start, end)
+    const relRow = rowIndex - start
+    const curCell = tg.cells.find((c) => c.rowIdx === relRow && c.cellIdx === colIndex)
+    const origin = curCell ? tg.grid[curCell.originRowIdx]?.[curCell.colStart] ?? curCell : undefined
+    if (!origin) return
+    const rect = expandTableRect(tg, 0, origin.colStart, tg.rows - 1, origin.colStart + origin.spanCols - 1)
+    tableSel.value = { start, end, ...rect }
+    const firstInCol = tg.grid[rect.r1]?.[rect.c1]
+    if (firstInCol) {
+      view.dispatch(s.tr.setSelection(TextSelection.create(s.doc, firstInCol.cellPos + 2)))
+    }
+    decorate()
+    selection()
     view.focus()
     return
   }
@@ -3000,10 +3233,16 @@ function openContextMenu(e: MouseEvent) {
         icon: Minus,
         disabled: ro,
         children: [
+          { label: '删除单元格…', run: () => tableOp('openDeleteCell') },
+          { divider: true },
           { label: '删除当前行', run: () => tableOp('delRow') },
           { label: '删除当前列', run: () => tableOp('delCol') },
           { label: '删除整个表格', danger: true, run: () => tableOp('delTable') },
         ],
+      },
+      {
+        label: '选择整列',
+        run: () => run('selectCol'),
       },
       {
         label: '合并单元格',
@@ -3499,6 +3738,11 @@ onBeforeUnmount(() => {
       :max-cols="splitDialog.maxCols"
       @apply="applySplit"
       @close="splitDialog = null; view.focus()"
+    />
+    <DeleteCellDialog
+      v-if="deleteCellDialog"
+      @apply="applyDeleteCell"
+      @close="deleteCellDialog = false; view.focus()"
     />
     <Teleport to="body">
       <div
