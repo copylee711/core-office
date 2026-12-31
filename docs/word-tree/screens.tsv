@@ -32,3 +32,5 @@ N08 N10 N11	Core	页码菜单窄屏	number-menu-narrow.png
 N12	Core	管理页码	number-settings.png
 R05	Core	表格空格修订宽屏	table-revision.png
 R05	Core	表格空格修订窄屏	table-revision-narrow.png
+N05	Core	链接旁操作浮层宽屏	link-tools-wide.png
+N05	Core	链接旁操作浮层窄屏	link-tools-narrow.png

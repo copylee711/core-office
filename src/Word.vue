@@ -505,11 +505,13 @@ function layout() {
     decorate()
     root.value!.scrollTop = top
     pageNumber()
+    positionLink()
     refreshPicOverlay()
     refreshRevBubbles()
   })
 }
 function onPicEsc(e: KeyboardEvent) {
+  if (e.key === 'Escape' && word.activeLink) dismissLink()
   if (e.key === 'Escape' && picAction) {
     e.preventDefault()
     cancelPicAction()
@@ -758,10 +760,11 @@ function hideMini() {
   mini.value = undefined
 }
 function outsideMini(e: Event) {
+  if (!(e.target as Element)?.closest?.('.link-tools, .ProseMirror a.word-link')) dismissLink()
   if (!(e.target as Element)?.closest?.('.selection-tools')) hideMini()
 }
 function showMini() {
-  if (view.isDestroyed || readonly.value || view.composing || word.painter) return
+  if (view.isDestroyed || readonly.value || view.composing || word.painter || word.activeLink) return
   const sel = view.state.selection
   if (sel.empty || !(sel instanceof TextSelection) || !view.hasFocus()) return
   const rect = window.getSelection()?.rangeCount
@@ -815,7 +818,12 @@ function selection() {
     Object.assign(data, common)
   }
   word.attrs = data
+  if (word.activeLink !== (data.link || '')) {
+    linkCopied.value = false
+    dismissedLink = ''
+  }
   word.activeLink = data.link || ''
+  positionLink()
   word.inTable = sel.$from.depth >= 3
   if (word.inTable) {
     const ctx = tableContext()
@@ -1783,15 +1791,77 @@ function resizePicture(val: string) {
   view.dispatch(tr.setMeta('immediate', true))
   view.focus()
 }
+const linkTools = ref<HTMLElement>()
+const linkCopied = ref(false)
+let linkFrame = 0
+let dismissedLink = ''
+let linkSource: typeof view.state.doc | undefined
+function linkRange() {
+  const { from, to, $from } = view.state.selection
+  if (!word.activeLink || from !== to) return { from, to }
+  let left = from, right = to
+  const base = $from.start()
+  // A link may span several text runs with different bold or color marks.
+  let start = -1
+  $from.parent.forEach((node, offset) => {
+    if (!node.marks.some(m => m.type.name === 'link' && m.attrs.v === word.activeLink)) {
+      start = -1
+      return
+    }
+    if (start < 0) start = base + offset
+    const end = base + offset + node.nodeSize
+    if (start <= from && end >= from) {
+      left = start
+      right = end
+    }
+  })
+  return { from:left, to:right }
+}
+function dismissLink() {
+  dismissedLink = word.activeLink
+  if (linkTools.value) linkTools.value.hidden = true
+}
+function positionLink() {
+  cancelAnimationFrame(linkFrame)
+  if (!word.activeLink) return
+  linkFrame = requestAnimationFrame(() => {
+    const bar = linkTools.value
+    if (!bar || !root.value || view.isDestroyed) return
+    const box = root.value.getBoundingClientRect()
+    const caret = view.coordsAtPos(view.state.selection.from)
+    bar.hidden = dismissedLink === word.activeLink || caret.bottom < box.top ||
+      caret.top > box.bottom || caret.left < box.left || caret.left > box.right
+    if (bar.hidden) return
+    const top = caret.bottom + 6 + bar.offsetHeight < box.bottom ? caret.bottom + 6 : caret.top - bar.offsetHeight - 6
+    bar.style.left = Math.max(box.left+6,Math.min(caret.left-12,box.right-bar.offsetWidth-6))+'px'
+    bar.style.top = Math.max(box.top+4,top)+'px'
+    bar.style.visibility = 'visible'
+  })
+}
+async function copyActiveLink() {
+  const url = word.activeLink
+  try {
+    await navigator.clipboard.writeText(url)
+    linkCopied.value = word.activeLink === url
+  } catch {
+    error.value = '无法访问剪贴板，请手动复制链接地址'
+  }
+}
 function openLinkDialog() {
   if (readonly.value || !view || view.isDestroyed) return
-  const { from, to } = view.state.selection
+  const { from, to } = linkRange()
+  linkSource = view.state.doc
   const text = view.state.doc.textBetween(from, to, ' ')
   linkDialog.value = { text, url: word.activeLink || 'https://', from, to }
 }
 function commitLink() {
   const d = linkDialog.value
   if (!d || readonly.value) return
+  if (linkSource !== view.state.doc) {
+    linkDialog.value = null
+    error.value = '正文已变化，请重新选择链接'
+    return
+  }
   const url = d.url.trim()
   if (!/^(?:https?:\/\/[^\s<>"']+|mailto:[^\s<>"'@]+@[^\s<>"']+)$/.test(url)) {
     error.value = '请输入有效的 https://、http:// 或 mailto: 链接'
@@ -1812,14 +1882,8 @@ function commitLink() {
 function removeLink() {
   if (readonly.value || !view) return
   const { state: s } = view
-  let from = s.selection.from,
-    to = s.selection.to
-  if (from === to) {
-    const parentStart = s.selection.$from.start(),
-      parentEnd = s.selection.$from.end()
-    from = parentStart
-    to = parentEnd
-  }
+  const { from, to } = linkRange()
+  if (from === to) return
   view.dispatch(s.tr.removeMark(from, to, schema.marks.link).setMeta('immediate', true))
   view.focus()
 }
@@ -2949,6 +3013,7 @@ function openContextMenu(e: MouseEvent) {
 }
 const pageObserver = new ResizeObserver(() => {
   if (root.value) word.workspaceWidth = root.value.clientWidth
+  positionLink()
 })
 onMounted(() => {
   pageObserver.observe(root.value!)
@@ -3098,7 +3163,27 @@ onMounted(() => {
         selection()
         return false
       },
-      keydown: () => {
+      click: (_, event) => {
+        const anchor = (event.target as HTMLElement)?.closest('a.word-link')
+        if (!anchor || event.ctrlKey || event.metaKey) return false
+        event.preventDefault()
+        dismissedLink = ''
+        if (view.state.selection.empty) {
+          const pos = view.posAtDOM(anchor, 0)
+          const end = view.posAtDOM(anchor, anchor.childNodes.length)
+          // Include one-character links, where neither boundary inherits a mark.
+          const cursor = Math.min(end, Math.max(pos, view.state.selection.from))
+          word.activeLink = anchor.getAttribute('href') || ''
+          if (cursor !== view.state.selection.from) {
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, cursor)))
+            word.activeLink = anchor.getAttribute('href') || ''
+          }
+        }
+        positionLink()
+        return true
+      },
+      keydown: (_, event) => {
+        if (event.key === 'Escape') dismissLink()
         hideMini()
         return false
       },
@@ -3206,6 +3291,8 @@ watch(
 )
 onBeforeUnmount(() => {
   pageObserver.disconnect()
+  cancelAnimationFrame(linkFrame)
+  word.activeLink = ''
   document.removeEventListener('pointerdown', outsideMini, true)
   window.removeEventListener('resize', hideMini)
   cancelAnimationFrame(frame)
@@ -3231,6 +3318,7 @@ onBeforeUnmount(() => {
     @scroll="
       () => {
         hideMini()
+        positionLink()
         pageNumber()
       }
     "
@@ -3294,12 +3382,13 @@ onBeforeUnmount(() => {
       accept="image/png,image/jpeg"
       @change="upload($event.target as HTMLInputElement, true)"
     />
-    <div v-if="word.activeLink" class="context-bar" role="toolbar" aria-label="超链接工具">
-      <span>链接</span>
+    <div v-if="word.activeLink && !linkDialog" ref="linkTools" class="context-bar link-tools" role="toolbar"
+      aria-label="超链接工具" @mousedown.prevent @keydown.esc="dismissLink(); view.focus()">
       <a :href="word.activeLink" target="_blank" rel="noopener noreferrer" class="link-preview">{{
         word.activeLink
       }}</a>
       <button @click="openActiveLink">打开</button>
+      <button aria-label="复制链接" @click="copyActiveLink">{{ linkCopied ? '已复制' : '复制' }}</button>
       <button v-if="!readonly" @click="openLinkDialog">编辑</button>
       <button v-if="!readonly" class="danger" @click="removeLink">移除</button>
     </div>

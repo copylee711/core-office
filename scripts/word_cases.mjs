@@ -89,4 +89,57 @@ export async function checkWordCases(open, shot) {
   await v.locator('.page-folio').first().waitFor({ state: 'detached' })
 
   console.log('PASS N08 page positions, totals, numbering, cancellation, reload and removal')
+  await a.fill('.ProseMirror', '链接案例')
+  await v.locator('.ProseMirror').getByText('链接案例', { exact: true }).waitFor()
+  await a.setViewportSize({ width: 1440, height: 900 })
+  await a.locator('.ProseMirror').click()
+  await a.keyboard.press('Control+End')
+  for (const id of ['甲', '乙']) {
+    await a.keyboard.insertText(' 文字 ')
+    await a.getByText('插入', { exact: true }).click()
+    await a.getByRole('button', { name: '超链接' }).click()
+    await a.getByPlaceholder('链接文本').fill('网页' + id)
+    await a.getByPlaceholder('https://example.com').fill('https://example.com/' + (id === '甲' ? '1' : '2'))
+    await a.getByRole('button', { name: '确定', exact: true }).click()
+    await v
+      .locator('.ProseMirror a.word-link')
+      .filter({ hasText: '网页' + id })
+      .waitFor()
+    await a.keyboard.press('End')
+  }
+  const links = a.locator('.ProseMirror a.word-link')
+  const tools = a.getByRole('toolbar', { name: '超链接工具' })
+  const y = (await links.first().boundingBox()).y
+  await links.first().click()
+  await tools.waitFor()
+  assert.equal((await links.first().boundingBox()).y, y)
+  await shot(a, 'link-tools-wide')
+  await a.evaluate(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.copiedURL = text
+        },
+      },
+    }),
+  )
+  await tools.getByLabel('复制链接').click()
+  assert.equal(await a.evaluate(() => window.copiedURL), 'https://example.com/1')
+  await tools.getByText('编辑').click()
+  assert.equal(await a.getByPlaceholder('链接文本').inputValue(), '网页甲')
+  await a.getByPlaceholder('https://example.com').fill('https://example.com/3')
+  await a.getByRole('button', { name: '确定', exact: true }).click()
+  await v.locator('.ProseMirror a[href="https://example.com/3"]').waitFor()
+  await a.setViewportSize({ width: 390, height: 844 })
+  await links.first().click()
+  await tools.waitFor()
+  await shot(a, 'link-tools-narrow')
+  const bounds = await tools.boundingBox()
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390)
+  await tools.getByText('移除').click()
+  await v.locator('.ProseMirror a[href="https://example.com/3"]').waitFor({ state: 'detached' })
+  assert.equal(await links.count(), 1)
+  assert.equal(await links.first().getAttribute('href'), 'https://example.com/2')
+  console.log('PASS N05 link copy, edit, placement and independent unlink')
 }
