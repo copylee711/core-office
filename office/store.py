@@ -79,6 +79,7 @@ class Command(BaseModel):
         "resolve",
         "reopen",
         "delete_comment",
+        "track_lock",
         "suggest",
         "accept",
         "reject",
@@ -675,6 +676,8 @@ class Store:
                 )
                 current = rev.get(target, 0)
                 if c.kind == "set":
+                    if target == "body" and s.get("trackLocked") and not c.source:
+                        raise Problem("文档已锁定跟踪修订，请以建议模式提交更改")
                     if c.base != current:
                         check(target == "body" and c.base < current)
                         old = (
@@ -822,6 +825,16 @@ class Store:
                             "quote": body[c.start : c.end][:160],
                         }
                     s["threads"][str(seq)] = {**e, "resolved": False, "replies": []}
+            elif c.kind == "track_lock":
+                check(
+                    u.role == "owner" and value in ("0", "1"),
+                    "仅文档所有者可锁定或解除跟踪修订",
+                )
+                s["trackLocked"] = value == "1"
+                e.update(
+                    target="body",
+                    text="已锁定跟踪修订" if value == "1" else "已解除跟踪修订锁定",
+                )
             elif c.kind in ("reply", "resolve", "reopen", "delete_comment"):
                 t = s["threads"].get(ref)
                 check(t and t["stamp"] >= u.since, "讨论不可用")

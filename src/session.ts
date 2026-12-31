@@ -44,6 +44,7 @@ type State = {
   epoch: number
   threads?: Record<string, Entry>
   suggestions?: Record<string, Entry>
+  trackLocked?: boolean
   review?: { seq: number; status: string; author: string; name: string; by: string }
 }
 type Action = {

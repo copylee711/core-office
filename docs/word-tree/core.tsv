@@ -114,12 +114,12 @@ R11	审阅	校对	同义词与拼写语法	待核	P2		Thesaurus SpellingAndGramm
 R12	审阅	中文	简繁转换与选项	待核	P2		TranslateToSimplifiedChinese TranslateToTraditionalChinese ChineseTranslationDialog	选区外保持原样
 R13	审阅	批注	删除本条、显示项、已解决与全部	回归	P2		ReviewDeleteComment ReviewDeleteAllCommentsShown DeleteAllResolvedComments ReviewDeleteAllCommentsInDocument	已实现单条删除、删除已解决批注与删除当前显示项（二次确认标明筛选范围并记入审阅历史，受角色与加入时间边界约束），已通 1440/390 回归与单测
 R14	审阅	批注	上一条、下一条与上下文窗格	回归	P2		ReviewPreviousCommentWord ReviewNextCommentWord ShowCommentsContextualView ShowCommentsPane	审阅功能区与讨论窗格均支持上一条/下一条批注导航，自动定位正文锚点并高亮当前批注，点击正文锚点联动聚焦对应卡片，已通 1440/390 回归
-R15	审阅	跟踪	全员、个人和锁定	待核	P1		RevisionsTrackEveryone RevisionsTrackMine RevisionsLockTracking	两个用户独立开关
-R16	审阅	标记	显示插删、格式和指定审阅人	待核	P1		ReviewShowInsertionsAndDeletions ReviewShowFormatting ReviewShowReviewersMenu	不改变待决内容
-R17	审阅	标记	气泡、嵌入显示与仅格式	待核	P1		ReviewShowRevisionsInBalloons ReviewShowRevisionsInline ReviewShowOnlyCommentsAndFormattingInBaloons	同页重叠与点击定位
+R15	审阅	跟踪	全员、个人和锁定	回归	P1		RevisionsTrackEveryone RevisionsTrackMine RevisionsLockTracking	已实现个人/全员跟踪开关与所有者服务端强制“锁定跟踪修订”（track_lock 事务拦截正文直接 set，写入审计链），已通 1440/390 多人回归与单测（--review-refine-cases）
+R16	审阅	标记	显示插删、格式和指定审阅人	回归	P1		ReviewShowInsertionsAndDeletions ReviewShowFormatting ReviewShowReviewersMenu	审阅“显示标记”支持按插入/删除、格式更改与特定审阅人纯视图筛选（不改变待决建议），画布、气泡与审阅列表同步联动，已通 1440/390 回归
+R17	审阅	标记	气泡、嵌入显示与仅格式	回归	P1		ReviewShowRevisionsInBalloons ReviewShowRevisionsInline ReviewShowOnlyCommentsAndFormattingInBaloons	支持在批注框中显示修订、以嵌入方式显示全部修订、仅在批注框中显示格式三种视图切换，气泡自动防重叠并点击定位，已通 1440/390 回归
 R18	审阅	标记	垂直和水平审阅窗格	待核	P2		ReviewReviewingPaneVertical ReviewReviewingPaneHorizontal ReviewChangeTrackingOptions	列表、气泡及正文联动
-R19	审阅	决策	接受当前、可见、全部及停止跟踪	待核	P1		ReviewAcceptChange ReviewAcceptAllChangesShown AcceptAllChangesInDocAndStopTracking	停止范围与冲突保留
-R20	审阅	决策	拒绝当前、可见、全部及停止跟踪	待核	P1		ReviewRejectChange ReviewRejectAllChangesShown RejectAllChangesInDocAndStopTracking	过期与撤回
+R19	审阅	决策	接受当前、可见、全部及停止跟踪	回归	P1		ReviewAcceptChange ReviewAcceptAllChangesShown AcceptAllChangesInDocAndStopTracking	审阅“接受”菜单支持接受并移到下一条、接受当前、接受显示的所有修订（尊重 R16 筛选且保护冲突/本人建议）及接受全部并停止跟踪（锁定状态下保持跟踪提示），已通 1440/390 回归
+R20	审阅	决策	拒绝当前、可见、全部及停止跟踪	回归	P1		ReviewRejectChange ReviewRejectAllChangesShown RejectAllChangesInDocAndStopTracking	审阅“拒绝”菜单支持拒绝并移到下一条、拒绝/撤回当前、拒绝显示的所有修订及拒绝全部并停止跟踪，已通 1440/390 回归
 R21	审阅	保护	限制编辑、锁定与释放	待核	P2		ReviewRestrictFormatting ApplyCoAuthoringLock ReleaseAllMyLocks	以宿主授权为准
 R22	审阅	无障碍	检查与替换文字窗格	待核	P2		AccessibilityChecker AltTextPaneRibbon	图片和表格定位
 V01	视图与帮助	阅读	单独页面、阅读视图、沉浸式阅读器	部分	P2	View:1-3		网页有播放、语音、字号间距主题、音节词性、行焦点、图词典、翻译与练习，按语言核禁用

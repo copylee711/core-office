@@ -92,3 +92,7 @@ C07 C08 H24	Core	多级标题编号与域代码切换宽屏	academic-fields-code
 C07 C08 H24	Core	多级标题编号与域代码切换窄屏	academic-fields-codes-390.png
 H26 C13 C15	Core	自定义样式注释互换与引文制式切换宽屏	academic-styles-cites-1440.png
 H26 C13 C15	Core	自定义样式注释互换与引文制式切换窄屏	academic-styles-cites-390.png
+R15 R16 R17	Core	审阅显示标记气泡模式与锁定跟踪宽屏	review-show-markup-1440.png
+R15 R16 R17	Core	审阅显示标记气泡模式与锁定跟踪窄屏	review-show-markup-390.png
+R19 R20	Core	审阅按可见范围接受拒绝并停止跟踪宽屏	review-reject-stop-1440.png
+R19 R20	Core	审阅按可见范围接受拒绝并停止跟踪窄屏	review-reject-stop-390.png

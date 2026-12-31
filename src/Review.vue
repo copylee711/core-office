@@ -64,6 +64,7 @@ const labels: Record<string, string> = {
   resolve: '解决讨论',
   reopen: '重新打开',
   delete_comment: '删除批注',
+  track_lock: '跟踪修订锁定',
   suggest: '提议',
   accept: '采纳',
   reject: '拒绝',
@@ -108,6 +109,15 @@ const list = computed(() => {
         : events.value
   return items.filter(
     (e) =>
+      (panel.value !== '修订' ||
+        (!word.hiddenReviewers.includes(e.name) &&
+          (() => {
+            const hasTxt = Boolean(
+              e.change ? e.change.removed || e.change.inserted : e.before !== e.after,
+            )
+            const isFmt = !hasTxt && Boolean(e.formatting)
+            return isFmt ? word.showFmt : word.showInsDel
+          })())) &&
       (!status.value ||
         (panel.value === '讨论' ? (e.resolved ? 'resolved' : 'open') : e.status) === status.value) &&
       (!onlyHere.value ||

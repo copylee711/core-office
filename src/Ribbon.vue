@@ -104,7 +104,7 @@ import {
 } from '@lucide/vue'
 import { marginPresets } from './wordModel'
 import { word } from './word'
-import { get, fmt, panel, target, readonly, setValue, actor, mode, team, pending, events } from './session'
+import { get, fmt, panel, target, readonly, setValue, actor, mode, team, pending, events, state } from './session'
 
 import ColorPalette from './ColorPalette.vue'
 const emit = defineEmits<{ action: [name: string, arg?: string] }>()
@@ -126,6 +126,20 @@ const ribbonProps = defineProps<{
 }>()
 
 const lastExport = computed(() => events.value.find((e) => e.kind === 'export'))
+const reviewerNames = computed(() => {
+  const names = new Set<string>()
+  for (const e of Object.values(state.value.suggestions || {})) {
+    if (e.name) names.add(e.name)
+  }
+  return [...names]
+})
+function toggleReviewer(name: string) {
+  if (word.hiddenReviewers.includes(name)) {
+    word.hiddenReviewers = word.hiddenReviewers.filter((x) => x !== name)
+  } else {
+    word.hiddenReviewers = [...word.hiddenReviewers, name]
+  }
+}
 
 const sheet = computed(() => fmt.value === 'xlsx')
 const ppt = computed(() => fmt.value === 'pptx')
@@ -919,6 +933,9 @@ function stepDecimal(delta: number) {
       </button>
       <button class="cmd" v-if="fmt==='docx'" :disabled="actor.role==='view'" @click="toggleMenu('markup',$event)">
         <FilePenLine/>{{ word.markup === 'simple' ? '简单标记' : '所有标记' }}<ChevronDown/>
+      </button>
+      <button class="cmd" v-if="fmt==='docx'" :disabled="actor.role==='view'" @click="toggleMenu('showMarkup',$event)">
+        显示标记<ChevronDown/>
       </button>
       <template v-if="fmt === 'docx' && actor.role !== 'view'">
         <button class="cmd" title="上一条修订" @click="word.run('revPrev')">上一条</button>
@@ -1861,21 +1878,78 @@ function stepDecimal(delta: number) {
       <button v-for="[label,key] in [['所有标记','full'],['简单标记','simple']]" :key="key" :class="{active:word.markup===key}"
         @click="(word.markup=key,menu='')">{{label}} · {{key==='simple'?'仅显示页边修订线':'显示正文删除线与插入下划线'}}</button>
     </div>
+    <div v-else-if="menu==='showMarkup'" class="pop pop-menu table-options" :style="popStyle">
+      <div class="pop-title">标记类型</div>
+      <label><input type="checkbox" v-model="word.showInsDel" />插入和删除</label>
+      <label><input type="checkbox" v-model="word.showFmt" />格式更改</label>
+      <hr />
+      <div class="pop-title">批注框显示</div>
+      <button
+        v-for="[lbl, val] in [
+          ['在批注框中显示修订', 'balloons'],
+          ['以嵌入方式显示所有修订', 'inline'],
+          ['仅在批注框中显示格式', 'fmtOnly'],
+        ] as const"
+        :key="val"
+        :class="{ active: word.balloonMode === val }"
+        @click="(word.balloonMode = val, (menu = ''))"
+      >
+        {{ lbl }}
+      </button>
+      <template v-if="reviewerNames.length">
+        <hr />
+        <div class="pop-title">特定审阅人</div>
+        <label v-for="rn in reviewerNames" :key="rn">
+          <input type="checkbox" :checked="!word.hiddenReviewers.includes(rn)" @change="toggleReviewer(rn)" />{{ rn }}
+        </label>
+      </template>
+    </div>
     <div v-else-if="menu==='trackScope'" class="pop pop-menu" :style="popStyle">
-      <div class="pop-title">跟踪修订</div>
-      <button :class="{active:mode!=='建议'}" :disabled="!!pending" @click="(mode='编辑',word.trackScope='off',menu='')">关闭</button>
-      <button :class="{active:mode==='建议' && word.trackScope==='all'}" :disabled="!!pending" @click="(mode='建议',word.trackScope='all',menu='')">针对所有人</button>
-      <button :class="{active:mode==='建议' && word.trackScope!=='all'}" :disabled="!!pending" @click="(mode='建议',word.trackScope='mine',menu='')">只是我的</button>
+      <div class="pop-title">跟踪修订{{ state.trackLocked ? '（已锁定）' : '' }}</div>
+      <button
+        :class="{ active: mode !== '建议' }"
+        :disabled="!!pending || !!state.trackLocked"
+        @click="(mode = '编辑', (word.trackScope = 'off'), (menu = ''))"
+      >
+        关闭{{ state.trackLocked ? '（已由所有者锁定）' : '' }}
+      </button>
+      <button
+        :class="{ active: mode === '建议' && word.trackScope === 'all' }"
+        :disabled="!!pending"
+        @click="(mode = '建议', (word.trackScope = 'all'), (menu = ''))"
+      >
+        针对所有人
+      </button>
+      <button
+        :class="{ active: mode === '建议' && word.trackScope !== 'all' }"
+        :disabled="!!pending || !!state.trackLocked"
+        @click="(mode = '建议', (word.trackScope = 'mine'), (menu = ''))"
+      >
+        只是我的
+      </button>
+      <template v-if="actor.role === 'owner'">
+        <hr />
+        <button
+          :disabled="!!pending"
+          @click="(word.run('trackLock', state.trackLocked ? '0' : '1'), (menu = ''))"
+        >
+          {{ state.trackLocked ? '解除锁定跟踪修订' : '锁定跟踪修订（禁止关闭）' }}
+        </button>
+      </template>
     </div>
     <div v-else-if="menu==='revAccept'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">接受修订</div>
       <button :disabled="readonly || !!pending" @click="(word.run('revAcceptNext'),menu='')">接受并移到下一条</button>
-      <button :disabled="readonly || !!pending" @click="(panel='修订',menu='')">接受所有更改…</button>
+      <button :disabled="readonly || !!pending" @click="(word.run('revAcceptCurrent'),menu='')">接受当前修订</button>
+      <button :disabled="readonly || !!pending" @click="(word.run('revAcceptShown'),menu='')">接受显示的所有修订</button>
+      <button :disabled="readonly || !!pending" @click="(word.run('revAcceptAllStop'),menu='')">接受所有修订并停止跟踪</button>
     </div>
     <div v-else-if="menu==='revReject'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">拒绝修订</div>
       <button :disabled="readonly || !!pending" @click="(word.run('revRejectNext'),menu='')">拒绝并移到下一条</button>
-      <button :disabled="readonly || !!pending" @click="(panel='修订',menu='')">拒绝所有更改…</button>
+      <button :disabled="readonly || !!pending" @click="(word.run('revRejectCurrent'),menu='')">拒绝当前修订</button>
+      <button :disabled="readonly || !!pending" @click="(word.run('revRejectShown'),menu='')">拒绝显示的所有修订</button>
+      <button :disabled="readonly || !!pending" @click="(word.run('revRejectAllStop'),menu='')">拒绝所有修订并停止跟踪</button>
     </div>
     <div v-else-if="menu === 'emoji'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">快捷表情符号</div>

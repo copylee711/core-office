@@ -82,6 +82,8 @@ T15/T16/I12/H28 运行 `npm run accept -- --advanced-edit-cases` 在 1440×900 �
 
 H24/H26/C07/C08/C13/C15 运行 `npm run accept -- --academic-cases` 在 1440×900 与 390×844 完成双端回归：多级标题自动编号（`1 / 1.1`、`第1章 / 1.1`、`I. / A.`）联动画布、大纲与目录，自定义段落样式新建/重命名/重定义/删除与应用（`w:style customStyle` 往返），域插入与代码/结果分离存储、`Alt+F9` 切换域代码、锁定域（`w:fldLock="true"`）防更新与解除链接转纯文本，脚注/尾注单条与单事务批量互换及编号格式/起始值（`w:footnotePr`/`w:endnotePr` 往返），以及文献作者-年份制与顺序编码制 `[1]` 切换与文末参考文献同步更新，并导出 `output/playwright/academic-edited.docx` 验证往返一致。`tests/test_word.py::test_multilevel_custom_styles_fields_notes_and_cite_style_roundtrip` 已覆盖边界与往返。
 
+R15–R17/R19–R20 运行 `npm run accept -- --review-refine-cases` 在 1440×900 与 390×844 完成双端多人回归：所有者服务端强制“锁定跟踪修订”（`track_lock` 事务拦截正文直接 `set` 并强制协作端进入建议模式），审阅“显示标记”按插入/删除、格式更改与特定审阅人纯视图筛选（不改变待决建议），批注框/嵌入/仅格式三种视图切换，以及接受/拒绝当前、显示的所有修订与全部并停止跟踪。`tests/test_store.py::test_track_lock_enforces_suggest_mode_server_side` 已覆盖权限与防绕过校验。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题
@@ -102,7 +104,7 @@ H24/H26/C07/C08/C13/C15 运行 `npm run accept -- --academic-cases` 在 1440×90
 
 ### 第三批，布局、段落与高级文档链路
 
-- **第三批第一段（`L01`–`L04`、`L06`、`H08`、`H10`）、第二段（`C03` 独立尾注、`N07`/`B04` 首页/奇偶页不同页眉页脚、`H06`/`H22`/`H23` 列表编号起始与重启）与第三段（`C17` 图表目录、`N14` 书签创建/定位/删除、`R03`/`R13`/`R14` 批注导航/作用域删除与原生 `word/comments.xml` 往返）均已完成本地实现与 1440/390 双端专项验收**（`--layout-cases`、`--structure-cases`、`--ref-comment-cases`）。下一批建议推进 `L08` 分节符与跨节布局（联动 `B03` 链接上一节与 `N12` 跨节页码）、`T15`/`T16` 表格自动调整与跨页重复表头，以及 `H28` 高级查找与替换。标题黑色是用户偏好，不当成 Word 默认。引文管理保留本地来源库，网页加载项不作为必接依赖。文内作者年份与文末序号目前混用，不宣称满足特定国标。N05 超链接浮层、U03 侧栏缩放和 V01 沉浸阅读分别验收。其余逐项见维护表。
+- **Word 全部 P0（15 项）与全部 P1（67 项）待核节点已清零**：第三批涵盖 `L01`–`L04`、`L06`、`H08`、`H10`（`--layout-cases`）、`C03`/`N07`/`B04`/`H06`/`H22`/`H23`（`--structure-cases`）、`C17`/`N14`/`R03`/`R13`/`R14`（`--ref-comment-cases`）、`L08`/`B03`/`N12`（`--section-cases`）、`T15`/`T16`/`I12`/`H28`（`--advanced-edit-cases`）、`H24`/`H26`/`C07`/`C08`/`C13`/`C15`（`--academic-cases`）以及 `R15`–`R17`/`R19`–`R20`（`--review-refine-cases`）均已通过 1440/390 双端验收与后端单测。接下来按 [09-office-workflow.md](09-office-workflow.md) 推进 Excel 与 PowerPoint 功能树建档及核心能力落地。
 
 ## 更新数据
 

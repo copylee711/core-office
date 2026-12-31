@@ -164,6 +164,17 @@ const pendingBodyRevs = computed<Entry[]>(() => {
     .filter((e) => e.status === 'pending' && e.target === 'body')
     .sort((a, b) => a.seq - b.seq)
 })
+const visibleBodyRevs = computed<Entry[]>(() =>
+  pendingBodyRevs.value.filter((e) => {
+    if (word.hiddenReviewers.includes(e.name)) return false
+    const ch = revChange(e)
+    const hasTextDiff = Boolean(ch.removed || ch.inserted)
+    const isFmtOnly = !hasTextDiff && Boolean(e.formatting)
+    if (isFmtOnly && !word.showFmt) return false
+    if (!isFmtOnly && !word.showInsDel) return false
+    return true
+  }),
+)
 function revChange(e: Entry) {
   if (e.change) return e.change
   const before = [...(e.before ?? '')]
@@ -197,7 +208,8 @@ function refreshRevBubbles() {
     view.isDestroyed ||
     actor.value.role === 'view' ||
     word.workspaceWidth < 1020 ||
-    !pendingBodyRevs.value.length
+    word.balloonMode === 'inline' ||
+    !visibleBodyRevs.value.length
   ) {
     revBubbles.value = []
     return
@@ -207,7 +219,14 @@ function refreshRevBubbles() {
   const pr = paperEl.getBoundingClientRect()
   const z = props.factor || 1
   const bodyRev = state.value.rev.body || 0
-  const raw = pendingBodyRevs.value.map((e) => {
+  const bubbleSource =
+    word.balloonMode === 'fmtOnly'
+      ? visibleBodyRevs.value.filter((e) => {
+          const ch = revChange(e)
+          return !ch.removed && !ch.inserted && Boolean(e.formatting)
+        })
+      : visibleBodyRevs.value
+  const raw = bubbleSource.map((e) => {
     const stale = e.base !== bodyRev
     const { p1, ch } = revAnchorPos(view.state, e)
     let desiredTop = 24
@@ -252,15 +271,54 @@ function focusRevision(seq: number, openPanelOnNarrow = false) {
   decorate()
 }
 function navigateRevision(dir: 1 | -1) {
-  const list = pendingBodyRevs.value
+  const list = visibleBodyRevs.value
   if (!list.length) {
-    error.value = '当前没有待处理修订'
+    error.value = '当前没有可见的待处理修订'
     return
   }
   const idx = list.findIndex((e) => e.seq === word.activeRevision)
   const target =
     list[idx < 0 ? (dir > 0 ? 0 : list.length - 1) : (idx + dir + list.length) % list.length]
   focusRevision(target.seq, true)
+}
+function batchDecideRevisions(kind: 'accept' | 'reject', scope: 'shown' | 'all', stopTracking = false) {
+  if (readonly.value || pending.value) return
+  const source = scope === 'shown' ? visibleBodyRevs.value : pendingBodyRevs.value
+  const bodyRev = state.value.rev.body || 0
+  const candidates = source.filter((e) =>
+    kind === 'accept' ? e.actor !== actor.value.id && e.base === bodyRev : true,
+  )
+  if (!candidates.length) {
+    if (stopTracking && !state.value.trackLocked) {
+      mode.value = '编辑'
+      word.trackScope = 'off'
+      return
+    }
+    error.value = kind === 'accept' ? '当前范围内没有可采纳的修订' : '当前范围内没有可拒绝的修订'
+    return
+  }
+  if (kind === 'accept' && candidates.length > 1) {
+    // Reject ambiguous batch accept on the same target to prevent overwriting teammates.
+    const uniqueTargets = new Set(candidates.map((c) => c.target))
+    if (uniqueTargets.size !== candidates.length) {
+      // Accept only the first non-conflicting suggestion; leave remaining for explicit review.
+      send('accept', { ref: candidates[0].seq })
+      if (stopTracking && !state.value.trackLocked) {
+        mode.value = '编辑'
+        word.trackScope = 'off'
+      }
+      return
+    }
+  }
+  for (const item of candidates) send(kind, { ref: item.seq })
+  if (stopTracking) {
+    if (state.value.trackLocked) {
+      error.value = '已处理修订，但文档已锁定跟踪修订，无法关闭跟踪'
+    } else {
+      mode.value = '编辑'
+      word.trackScope = 'off'
+    }
+  }
 }
 function decideRevision(e: Entry, kind: 'accept' | 'reject', advance = false) {
   if (readonly.value || pending.value) return
@@ -592,9 +650,9 @@ function cursorDecorations(s: EditorState) {
     }
   }
   // Ephemeral inline revision decorations (never written to doc, word count, export, or history).
-  if (!drafts.body && actor.value.role !== 'view' && pendingBodyRevs.value.length) {
+  if (!drafts.body && actor.value.role !== 'view' && visibleBodyRevs.value.length) {
     const bodyRev = state.value.rev.body || 0
-    for (const e of pendingBodyRevs.value) {
+    for (const e of visibleBodyRevs.value) {
       const stale = e.base !== bodyRev
       const { p1, p2, ch } = revAnchorPos(s, e)
       const isActive = word.activeRevision === e.seq
@@ -3055,14 +3113,28 @@ async function run(k: string, v = '') {
   if (k === 'revPrev') return navigateRevision(-1)
   if (k === 'revNext') return navigateRevision(1)
   if (k === 'revFocus') return focusRevision(Number(v))
-  if (k === 'revAcceptNext' || k === 'revRejectNext') {
-    const list = pendingBodyRevs.value
+  if (k === 'revAcceptNext' || k === 'revRejectNext' || k === 'revAcceptCurrent' || k === 'revRejectCurrent') {
+    const list = visibleBodyRevs.value
     if (!list.length) {
-      error.value = '当前没有待处理修订'
+      error.value = '当前没有可见的待处理修订'
       return
     }
     const target = list.find((e) => e.seq === word.activeRevision) || list[0]
-    decideRevision(target, k === 'revAcceptNext' ? 'accept' : 'reject', true)
+    const isAccept = k === 'revAcceptNext' || k === 'revAcceptCurrent'
+    const advance = k === 'revAcceptNext' || k === 'revRejectNext'
+    decideRevision(target, isAccept ? 'accept' : 'reject', advance)
+    return
+  }
+  if (k === 'revAcceptShown') return batchDecideRevisions('accept', 'shown', false)
+  if (k === 'revRejectShown') return batchDecideRevisions('reject', 'shown', false)
+  if (k === 'revAcceptAllStop') return batchDecideRevisions('accept', 'all', true)
+  if (k === 'revRejectAllStop') return batchDecideRevisions('reject', 'all', true)
+  if (k === 'trackLock') {
+    if (actor.value.role !== 'owner') {
+      error.value = '仅文档所有者可锁定或解除跟踪修订'
+      return
+    }
+    send('track_lock', { value: v === '1' ? '1' : '0' })
     return
   }
   if (['math','cite','alt'].includes(k)) return openInsertTool(k)
@@ -4527,13 +4599,22 @@ watch(
     word.search.inSelection,
     word.search.activeIndex,
     word.markup,
+    word.showInsDel,
+    word.showFmt,
+    word.hiddenReviewers,
+    word.balloonMode,
     word.activeRevision,
     word.activeComment,
     word.workspaceWidth,
+    state.value.trackLocked,
     state.value.threads,
     state.value.suggestions,
   ],
   () => {
+    if (state.value.trackLocked && actor.value.role !== 'view' && mode.value !== '建议') {
+      mode.value = '建议'
+      word.trackScope = 'all'
+    }
     if (
       pendingAdvanceRev &&
       !pendingBodyRevs.value.some((e) => e.seq === pendingAdvanceRev)

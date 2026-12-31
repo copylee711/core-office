@@ -475,3 +475,33 @@ def test_comment_delete_permissions_and_docx_import_comments(book):
     assert ext_threads[0]["replies"] == [{"name": "作者", "text": "收到"}]
     assert book.has_comment_changes("docx", after["state"]["rev"]["body"]) is False
     book.verify("docx")
+
+
+def test_track_lock_enforces_suggest_mode_server_side(book):
+    op(book, value="初始正文内容")
+    rev = read(book)["state"]["rev"]["body"]
+
+    # Non-owner cannot lock tracking.
+    with pytest.raises(Problem):
+        op(book, "edit", kind="track_lock", value="1")
+
+    # Owner locks tracking -> direct set on body is blocked server-side for everyone.
+    op(book, "owner", kind="track_lock", value="1")
+    assert read(book)["state"]["trackLocked"] is True
+    with pytest.raises(Problem):
+        op(book, "edit", kind="set", value="绕过跟踪直接修改", base=rev)
+    with pytest.raises(Problem):
+        op(book, "owner", kind="set", value="所有者也不能绕过锁定直接修改", base=rev)
+
+    # Suggestions still work while tracking is locked.
+    s_seq = op(book, "edit", kind="suggest", value="初始正文内容（建议新增）", base=rev)
+    assert str(s_seq) in read(book)["state"]["suggestions"]
+
+    # Non-owner cannot unlock tracking; owner unlocks and direct edit resumes.
+    with pytest.raises(Problem):
+        op(book, "edit", kind="track_lock", value="0")
+    op(book, "owner", kind="track_lock", value="0")
+    assert read(book)["state"]["trackLocked"] is False
+    op(book, "edit", kind="set", value="解锁后恢复直接编辑", base=rev)
+    assert read(book)["state"]["values"]["body"] == "解锁后恢复直接编辑"
+    book.verify("docx")

@@ -65,6 +65,7 @@ names = [
     "scripts/section_cases.mjs",
     "scripts/advanced_edit_cases.mjs",
     "scripts/academic_cases.mjs",
+    "scripts/review_refine_cases.mjs",
     "tests/test_store.py",
     "tests/test_word.py",
     "tests/test_paper.py",
