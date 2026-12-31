@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {pageLabel} from "./pageNumbers"
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import PaperTools from './PaperTools.vue'
+import {definition,headingKeys,indexPaper,paintPaper,identity,paperDOM,type Target,type PageNote,type HKey} from './paper'
+import { shallowRef, ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import InsertTools from './InsertTools.vue'
 import { linearMath, renderMath } from './equation'
 import { Fragment, Slice } from 'prosemirror-model'
@@ -343,6 +345,16 @@ function findMatchRanges(text: string, query: string, caseSensitive: boolean, wh
 }
 function cursorDecorations(s: EditorState) {
   const out: Decoration[] = []
+  s.doc.forEach((node,pos)=>{
+    const k=node.attrs.style as HKey
+    if(!headingKeys.includes(k))return
+    const [font,size,color,bold,align,before,after,,indent,italic,spacing]=definition(word.layout,k)
+    const a=node.attrs
+    const css=[`font-family:"${font}"`,`font-size:${size}pt`,`color:${color}`,`font-weight:${bold==='1'?700:400}`,
+      !a.line&&'line-height:'+spacing,'font-style:'+(italic==='1'?'italic':'normal'),
+      !a.align&&'text-align:' +align,!a.before&&'padding-top:'+before+'pt',!a.after&&'padding-bottom:'+after+'pt',!a.indent&&'padding-left:'+indent+'pt']
+    out.push(Decoration.node(pos,pos+node.nodeSize,{style:css.filter(Boolean).join(';')}))
+  })
   const map = offsets(s.doc)
   // Table vertical merge interior borders and ephemeral drag-selected rectangle.
   let docIdx = 0
@@ -494,15 +506,133 @@ function cursorDecorations(s: EditorState) {
 function decorate() {
   if (view && !view.isDestroyed) view.setProps({ decorations: cursorDecorations })
 }
+const paperSession=shallowRef<{kind:string;initial:string[];pos:number;targets:Target[];base:typeof view.state.doc;style?:string}>()
+const paperStale=ref(false)
+const paperNotes=ref<PageNote[]>([])
+function openPaper(kind:string,pos=-1,key=''){
+ const s=view.state
+ const initial:string[]=kind==='style'?[key||'h1']:pos<0?[]:JSON.parse(s.doc.nodeAt(pos)!.attrs.paper)
+ paperStale.value=false
+ paperSession.value={kind,initial,pos,targets:indexPaper(s.doc,word.layout).targets,base:s.doc,style:JSON.stringify(word.layout)}
+}
+function gotoPaper(pos:number){
+ if(pos<0||pos>view.state.doc.content.size)return
+ view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))).scrollIntoView())
+ view.focus()
+}
+function closePaper(){
+ paperSession.value=undefined
+ nextTick(()=>view.focus())
+}
+function paperAction(action:string,pos=-1){
+ const s=view.state
+ if(action==='tocUpdate'){layout();return}
+ if(action==='note'){openPaper('note',pos);return}
+ if(readonly.value)return
+ if(action==='tocDelete'){
+  const $at=s.doc.resolve(pos)
+  const tr=$at.depth===1&&$at.parent.content.size===1?s.tr.delete($at.before(),$at.after()):s.tr.delete(pos,pos+1)
+  view.dispatch(tr.setMeta('immediate',true))
+  return
+ }
+ openPaper(action==='tocSettings'?'toc':action,pos)
+}
+function commitPaper(values:string[],remove=false){
+ const session=paperSession.value
+ if(!session||readonly.value||paperStale.value)return
+ const s=view.state
+ if(session.base!==s.doc||session.style!==JSON.stringify(word.layout)){paperStale.value=true;return}
+ const {kind,pos}=session
+ const tr=s.tr
+ const atom=(data:string[])=>schema.nodes.paper.create({paper:JSON.stringify(data)})
+ if(kind==='style'){
+  const key=values[0] as HKey
+  word.layout[key]=JSON.stringify(values.slice(1))
+  decorate();refreshOutline();saveLocal(true);layout()
+  closePaper();return
+ }
+ if(remove){
+  if(pos<0)return
+  if(kind==='toc'){paperAction('tocDelete',pos);closePaper();return}
+  tr.delete(pos,pos+1)
+ }else if(kind==='caption'){
+  const [label,title,above]=values
+  const $at=s.selection.$from
+  let i=$at.index(0)
+  const row=(idx:number)=>s.doc.maybeChild(idx)?.type.name==='row'
+  let at=$at.before(1)
+  if(row(i)){
+   if(above==='1')while(i>0&&row(i-1)){i--;at-=s.doc.child(i).nodeSize}
+   else while(row(i)){at+=s.doc.child(i).nodeSize;i++}
+  }else if(above!=='1')at=$at.after(1)
+  const content=[atom(['caption',identity(),label])]
+  if(title)content.push(schema.text(' '+title))
+  tr.insert(at,schema.nodes.paragraph.create({align:'center',keepNext:above},content))
+ }else{
+  if(kind==='note')values=['note',session.initial[1]||identity(),values[0]]
+  if(kind==='ref'){
+   const target=session.targets.find(t=>t.pos===Number(values[1]))
+   if(!target)return
+   if(!target.id){
+    const node=s.doc.nodeAt(target.pos)!
+    target.id=identity()
+    tr.setNodeMarkup(target.pos,undefined,{...node.attrs,anchor:target.id})
+   }
+   values[1]=target.id
+  }
+  if(pos>=0)tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify(values)})
+  else if(kind==='toc')tr.insert(s.selection.$from.before(1),schema.nodes.paragraph.create(null,atom(values)))
+  else tr.insert(s.selection.to,atom(values))
+ }
+ view.dispatch(tr.setMeta('immediate',true).scrollIntoView())
+ closePaper()
+}
+function handlePaperClick(e:MouseEvent){
+ const target=e.target as HTMLElement
+ const el=target.closest<HTMLElement>('.paper-field')
+ if(!el||!view.dom.contains(el))return
+ e.preventDefault()
+ const pos=Number(el.dataset.pos)
+ const action=target.closest<HTMLElement>('[data-action]')?.dataset.action
+ const jump=target.closest<HTMLElement>('[data-jump]')?.dataset.jump
+ if(action)paperAction(action,pos)
+ else if(jump!==undefined&&!e.altKey)gotoPaper(Number(jump))
+ else if(el.classList.contains('paper-note'))paperAction('note',pos)
+ else if(el.classList.contains('paper-ref'))paperAction('ref',pos)
+}
+function reserveNotes(notes:PageNote[]){
+ const heights:number[]=[]
+ if(!notes.length)return heights
+ const probe=document.createElement('div')
+ probe.className='paper-note-box'
+ Object.assign(probe.style,{position:'absolute',visibility:'hidden',width:(word.layout.w-word.layout.left-word.layout.right)+'px',left:'0',right:'auto',bottom:'0'})
+ root.value!.append(probe)
+ for(const note of notes){
+  probe.textContent=note.num+'　'+note.text
+  heights[note.page]=(heights[note.page]||12)+probe.offsetHeight
+ }
+ probe.remove()
+ return heights
+}
 function layout() {
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
     if (!view || view.isDestroyed || view.composing) return
     const top = root.value!.scrollTop
-    const flow = paginate(view, word.layout)
-    gaps = flow.deco
-    word.pages = flow.pages
-    decorate()
+    const index=indexPaper(view.state.doc,word.layout)
+    const provisional=paintPaper(view,word.layout,word.pages,false,index)
+    let reserves=reserveNotes(paperNotes.value.length?paperNotes.value:provisional)
+    for(let pass=0;pass<5;pass++){
+      const flow=paginate(view,word.layout,reserves)
+      gaps=flow.deco
+      word.pages=flow.pages
+      decorate()
+      const notes=paintPaper(view,word.layout,word.pages,true,index)
+      paperNotes.value=notes
+      const next=reserveNotes(notes)
+      if(JSON.stringify(reserves)===JSON.stringify(next))break
+      reserves=next
+    }
     root.value!.scrollTop = top
     pageNumber()
     positionLink()
@@ -724,9 +854,10 @@ function refreshOutline() {
     if (node.isTextblock) {
       paragraphs++
       const st = String(node.attrs.style || '')
-      if (/^h[1-6]$/.test(st)) {
+      const level=headingKeys.includes(st as HKey)?Number(definition(word.layout,st as HKey)[7]):0
+      if (level) {
         list.push({
-          level: Number(st[1]),
+          level,
           text: node.textContent.trim() || '（空标题）',
           offset: map.index(pos + 1),
         })
@@ -933,6 +1064,7 @@ function sync() {
   const doc = fromModel(next),
     s = view.state
   word.layout = { ...next.page }
+  if(paperSession.value && (!doc.eq(s.doc)||paperSession.value.style!==JSON.stringify(word.layout))) paperStale.value=true
   if (!doc.eq(s.doc)) {
     cancelPicAction()
     hideMini()
@@ -2481,26 +2613,16 @@ async function run(k: string, v = '') {
     return
   }
   if (k === 'toc') {
-    if (!word.headings.length) {
-      error.value = '请先为文档添加“标题 1–4”样式，再插入目录'
-      return
-    }
-    const s = view.state
-    if (s.selection.$from.depth > 1) {
-      error.value = '请在表格外插入目录'
-      return
-    }
-    const nodes = [schema.nodes.paragraph.create({ style: 'h2' }, schema.text('目录'))]
-    for (const h of word.headings) {
-      const indent = h.level > 1 ? String((h.level - 1) * 24) : ''
-      nodes.push(schema.nodes.paragraph.create({ indent, list: 'bullet' }, schema.text(h.text)))
-    }
-    nodes.push(schema.nodes.paragraph.create())
-    const pos = s.selection.$from.before()
-    view.dispatch(s.tr.insert(pos, nodes).setMeta('immediate', true).scrollIntoView())
+    const s=view.state
+    if(s.selection.$from.depth!==1){error.value='请在表格外插入目录';return}
+    const atom=schema.nodes.paper.create({paper:JSON.stringify(['toc','3','dots','1','1'])})
+    view.dispatch(s.tr.insert(s.selection.$from.before(),schema.nodes.paragraph.create(null,atom)).setMeta('immediate',true).scrollIntoView())
     view.focus()
     return
   }
+  if(k==='modifyStyle'){openPaper('style',-1,v||(/^h[1-6]$/.test(word.attrs.style)?word.attrs.style:'h1'));return}
+  if(k==='crossRef'||k==='caption'){openPaper(k==='crossRef'?'ref':'caption');return}
+  if(k==='updateFields'){refreshOutline();layout();return}
   if (k === 'listPreset') {
     const s = view.state
     const tr = s.tr
@@ -2555,24 +2677,7 @@ async function run(k: string, v = '') {
     view.focus()
     return
   }
-  if (k === 'footnote') {
-    const s = view.state
-    const full = plain(toModel(s.doc, word.layout))
-    const found = full.match(/\[\d+\]/g) || []
-    const num = Math.floor(found.length / 2) + 1
-    const sup = schema.marks.script.create({ v: 'sup' })
-    const tr = s.tr.insert(s.selection.to, schema.text(`[${num}]`, [sup]))
-    const endPos = tr.doc.content.size
-    const note = schema.nodes.paragraph.create({ border: num === 1 ? 'bottom' : '' }, [
-      schema.text(`[${num}] `, [sup]),
-      schema.text('脚注说明'),
-    ])
-    tr.insert(endPos, note)
-    tr.setSelection(TextSelection.create(tr.doc, tr.doc.content.size - 4, tr.doc.content.size))
-    view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
-    view.focus()
-    return
-  }
+  if(k==='footnote'){openPaper('note');return}
   if (k === 'pageMargins') {
     const [t, b, l, r] = v.split(',').map(Number)
     if ([t, b, l, r].every((n) => Number.isFinite(n) && n >= 16 && n <= 240)) {
@@ -2766,6 +2871,29 @@ function openContextMenu(e: MouseEvent) {
   if (!view || view.isDestroyed) return
   hideMini()
   const targetEl = e.target as HTMLElement | null
+  const field=targetEl?.closest<HTMLElement>('.paper-field')
+  if(field && !field.classList.contains('paper-caption')){
+    const pos=Number(field.dataset.pos)
+    const items:MenuItem[]=[]
+    const base=view.state.doc
+    const item=(label:string,action:string,edit=false)=>items.push({
+      label,disabled:edit&&readonly.value,run:()=>{
+        if(base!==view.state.doc){error.value='文档已更新，请重新选择';return}
+        paperAction(action,pos)
+      }
+    })
+    if(field.classList.contains('paper-toc')){
+      item('更新目录','tocUpdate')
+      item('目录设置…','tocSettings',true)
+      item('删除目录','tocDelete',true)
+    }else if(field.classList.contains('paper-note'))item(readonly.value?'查看脚注':'编辑脚注…','note')
+    else{
+      item('更新域','tocUpdate')
+      item('编辑交叉引用…','ref',true)
+    }
+    ctxMenu.value={x:e.clientX,y:e.clientY,items}
+    return
+  }
   const isImg = targetEl?.tagName === 'IMG'
   if (isImg) {
     const pos = view.posAtDOM(targetEl, 0)
@@ -3025,11 +3153,14 @@ onMounted(() => {
   const init = model()
   word.layout = { ...init.page }
   view = new EditorView(root.value!.querySelector('.writing')!, {
+    nodeViews:{paper:paperDOM},
     state: EditorState.create({
       schema,
       doc: fromModel(init),
       plugins: [
         keymap({
+          'Mod-Alt-f':()=>{if(!readonly.value)openPaper('note');return true},
+          F9:()=>{refreshOutline();layout();return true},
           'Alt-=': () => { openInsertTool('math'); return true },
           'Mod-b': command('bold'),
           'Mod-l': paragraphShortcut('align', 'left'),
@@ -3214,6 +3345,26 @@ onMounted(() => {
     },
     dispatchTransaction(tr) {
       if (tr.docChanged && readonly.value) return
+      if(tr.docChanged&&paperSession.value)paperStale.value=true
+      if(tr.docChanged){
+        const seen=new Set<string>()
+        tr.doc.descendants((n,pos)=>{
+          if(n.type.name==='paper'){
+            const data=JSON.parse(n.attrs.paper)
+            if(data[0]==='note'||data[0]==='caption'){
+              if(seen.has(data[1])){
+                data[1]=identity()
+                tr.setNodeMarkup(pos,undefined,{paper:JSON.stringify(data)})
+              }
+              seen.add(data[1])
+            }
+          }
+          if(n.attrs.anchor){
+            if(seen.has(n.attrs.anchor))tr.setNodeMarkup(pos,undefined,{...n.attrs,anchor:''})
+            seen.add(n.attrs.anchor)
+          }
+        })
+      }
       if (insertTool.value && (tr.docChanged || !tr.selection.eq(view.state.selection))) toolStale.value=true
       const next = view.state.apply(tr)
       if (tr.docChanged) gaps = []
@@ -3325,6 +3476,8 @@ onBeforeUnmount(() => {
     @click.self="view.focus()"
     @contextmenu.prevent="openContextMenu"
   >
+    <PaperTools v-if="paperSession" :key="paperSession.pos" :kind="paperSession.kind" :initial="paperSession.initial"
+      :targets="paperSession.targets" :stale="paperStale" @close="closePaper" @save="commitPaper" @remove="commitPaper([],true)" @navigate="p=>openPaper('note',p)"/>
     <ParagraphDialog
       v-if="paragraphDraft"
       :initial="paragraphDraft"
@@ -3472,6 +3625,9 @@ onBeforeUnmount(() => {
           class="page-furniture"
           :style="{ top: (n - 1) * (page.h + 24) + 'px' }"
         >
+          <div v-if="paperNotes.some(x=>x.page===n)" class="page-notes" :style="{maxHeight:(page.h-page.top-page.bottom)*0.42+'px'}">
+            <button v-for="x in paperNotes.filter(x=>x.page===n)" :key="x.pos" class="paper-note-box" @click="gotoPaper(x.pos);openPaper('note',x.pos)">{{x.num}}　{{x.text}}</button>
+          </div>
           <div v-if="page.watermark" class="page-watermark" aria-hidden="true">{{ page.watermark }}</div>
           <template v-for="edge in ['top','bottom']" :key="edge">
             <div v-if="(edge==='top' ? page.header : page.footer) || page.pageNum?.startsWith(edge)"
@@ -3484,6 +3640,8 @@ onBeforeUnmount(() => {
           </template>
         </div>
         <div
+          @click.capture="handlePaperClick"
+          @keydown.enter.capture="($event.target as HTMLElement).closest('.paper-field') && ($event.target as HTMLElement).click()"
           class="writing"
           :class="{
             'show-marks': word.showMarks,

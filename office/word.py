@@ -18,6 +18,7 @@ PAGE_FORMATS = {
     "numberInDash",
 }
 PAGE_OPT = {
+    *(f"h{i}" for i in range(1, 7)),
     "pageTotal",
     "pageStart",
     "pageFormat",
@@ -29,6 +30,7 @@ PAGE_OPT = {
     "cols",
 }
 PARA = {
+    "anchor": r"[A-Za-z][A-Za-z0-9_]{0,35}",
     "span": r"[2-9]|1[0-6]",
     "vmerge": r"restart|continue",
     "align": "left|right|center|justify",
@@ -49,6 +51,7 @@ PARA = {
     "border": "bottom|box|left",
 }
 RUN = {
+    "paper": r".{1,4096}",
     "math": r".{1,4096}",
     "cite": r".{1,2000}",
     "wrap": r"left|right|block|behind|front",
@@ -75,6 +78,8 @@ RUN = {
     "link": r"(?:https?://[^\s<>\"']{1,500}|mailto:[^\s<>\"'@]+@[^\s<>\"']{1,200})",
 }
 LABELS = {
+    "paper": "脚注或域",
+    "anchor": "引用目标",
     "math": "公式",
     "cite": "引文",
     "span": "合并单元格",
@@ -151,6 +156,45 @@ def text_of(model):
     return "\n".join("".join(r["t"] for r in p["runs"]) for p in model["blocks"])
 
 
+def paper_values(value):
+    try:
+        data = json.loads(value)
+    except (ValueError, RecursionError):
+        raise ValueError("论文对象格式无效") from None
+    require(
+        isinstance(data, list)
+        and all(
+            isinstance(x, str)
+            and not re.search(r"[\x00-\x1f\ud800-\udfff\ufffe\uffff]", x)
+            for x in data
+        )
+    )
+    return data
+
+
+def validate_paper(value):
+    d = paper_values(value)
+    require(3 <= len(d) <= 5)
+    kind, key, text, *opts = d
+    if kind == "toc":
+        require(
+            key in ("1", "2", "3", "4", "5", "6") and text in ("dots", "line", "none")
+        )
+        require(len(opts) == 2 and all(x in ("0", "1") for x in opts))
+        return
+    require(re.fullmatch(PARA["anchor"], key))
+    if kind == "note":
+        require(not opts and 0 < len(text) <= 800)
+    elif kind == "caption":
+        require(not opts and text in ("图", "表", "公式"))
+    else:
+        require(
+            kind == "ref"
+            and text in ("text", "page", "number")
+            and opts in (["0"], ["1"])
+        )
+
+
 def validate(model):
     require(type(model) is dict and set(model) == {"page", "blocks"})
     pg = model["page"]
@@ -164,7 +208,39 @@ def validate(model):
         if k in pg:
             v = pg[k]
             require(type(v) is str and not re.search(r"[\x00-\x1f]", v))
-            if k in ("header", "footer"):
+            if re.fullmatch("h[1-6]", k):
+                d = paper_values(v)
+                require(len(d) == 11)
+                (
+                    font,
+                    size,
+                    colour,
+                    bold,
+                    align,
+                    before,
+                    after,
+                    level,
+                    indent,
+                    italic,
+                    spacing,
+                ) = d
+                require(italic in ("0", "1") and spacing in ("1", "1.5", "2"))
+                require(
+                    re.fullmatch(RUN["font"], font)
+                    and re.fullmatch(r"[1-9][0-9]?", size)
+                )
+                require(re.fullmatch(r"#[0-9a-fA-F]{6}", colour) and bold in ("0", "1"))
+                require(
+                    align in ("left", "center", "right", "justify")
+                    and level in ("0", "1", "2", "3", "4", "5", "6")
+                )
+                require(
+                    all(
+                        re.fullmatch(r"[0-9]{1,3}", n) and int(n) <= 120
+                        for n in (before, after, indent)
+                    )
+                )
+            elif k in ("header", "footer"):
                 require(len(v) <= 200)
             elif k == "watermark":
                 require(len(v) <= 40)
@@ -192,11 +268,15 @@ def validate(model):
     active_v: dict[int, int] = {}
     next_v: dict[int, int] = {}
     row_has_cont = False
+    targets = set()
     for p in rows:
         require(type(p) is dict and type(p.get("runs")) is list)
         for k, v in p.items():
             if k != "runs":
                 require(k in PARA and type(v) is str and re.fullmatch(PARA[k], v))
+        if p.get("anchor"):
+            require(p["anchor"] not in targets)
+            targets.add(p["anchor"])
         if p.get("cell"):
             n, total = map(int, p["cell"].split("/"))
             require(n == col + 1 and n <= total <= 16 and (not col or cols == total))
@@ -254,6 +334,13 @@ def validate(model):
             for k, v in r.items():
                 if k != "t":
                     require(k in RUN and type(v) is str and re.fullmatch(RUN[k], v))
+            if "paper" in r:
+                require(len(r) == 2 and r["t"] == "\ufffc")
+                validate_paper(r["paper"])
+                kind, key, *_ = paper_values(r["paper"])
+                if kind in ("note", "caption"):
+                    require(key not in targets)
+                    targets.add(key)
             if "math" in r or "cite" in r:
                 require(r["t"] == "\ufffc" and len(r) == 2)
                 if "math" in r:
@@ -326,7 +413,9 @@ def rebuild(page, items):
             last = None
         else:
             require(blocks)
-            if attrs != last or any(k in attrs for k in ("img", "math", "cite")):
+            if attrs != last or any(
+                k in attrs for k in ("img", "math", "cite", "paper")
+            ):
                 blocks[-1]["runs"].append({**attrs, "t": ""})
                 last = attrs
             blocks[-1]["runs"][-1]["t"] += c
@@ -352,7 +441,14 @@ def rebase(base, local, remote, merge):
 def describe(old, new):
     changes = []
     if old["page"] != new["page"]:
-        changes.append("页面设置")
+        changes.append(
+            "标题样式"
+            if any(
+                old["page"].get(f"h{i}") != new["page"].get(f"h{i}")
+                for i in range(1, 7)
+            )
+            else "页面设置"
+        )
     if len(old["blocks"]) != len(new["blocks"]):
         changes.append("段落结构")
     for i, (a, b) in enumerate(zip(old["blocks"], new["blocks"]), 1):

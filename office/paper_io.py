@@ -1,0 +1,453 @@
+"""WordprocessingML for heading definitions, footnotes, bookmarks and fields."""
+
+import json
+import re
+
+from docx.opc.constants import CONTENT_TYPE as CT
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Pt, RGBColor
+from lxml import etree
+
+from .word import RUN, validate_paper
+
+
+def add(parent, tag, **attrs):
+    item = OxmlElement("w:" + tag)
+    for k, v in attrs.items():
+        item.set(qn("w:" + k), str(v))
+    parent.append(item)
+    return item
+
+
+def field(p, code, result):
+    add(p.add_run()._r, "fldChar", fldCharType="begin", dirty="true")
+    instr = add(p.add_run()._r, "instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = " " + code + " "
+    add(p.add_run()._r, "fldChar", fldCharType="separate")
+    p.add_run(result)
+    add(p.add_run()._r, "fldChar", fldCharType="end")
+
+
+class PaperWriter:
+    def __init__(self, doc, model, align):
+        self.doc = doc
+        self.marks = 0
+        self.notes = OxmlElement("w:footnotes")
+        for n, kind in [(-1, "separator"), (0, "continuationSeparator")]:
+            node = add(self.notes, "footnote", id=n, type=kind)
+            add(add(add(node, "p"), "r"), kind)
+        self.targets = {}
+        self.numbers = {}
+        self.captions = {}
+        self.headings = []
+        self.counts = {}
+        levels = {}
+        for n in range(1, 7):
+            key = f"h{n}"
+            levels[key] = n
+            if key not in model["page"]:
+                continue
+            f, size, color, bold, a, before, after, level, indent, italic, spacing = (
+                json.loads(model["page"][key])
+            )
+            levels[key] = int(level)
+            style = doc.styles[f"Heading {n}"]
+            style.font.name = f
+            fonts = style.element.rPr.rFonts
+            for attr in list(fonts.attrib):
+                if "theme" in attr.lower():
+                    del fonts.attrib[attr]
+            fonts.set(qn("w:eastAsia"), f)
+            style.font.size = Pt(int(size))
+            style.font.color.rgb = RGBColor.from_string(color[1:])
+            style.font.bold = bold == "1"
+            fmt = style.paragraph_format
+            style.font.italic = italic == "1"
+            fmt.line_spacing = float(spacing)
+            fmt.alignment = align[a]
+            fmt.left_indent = Pt(int(indent))
+            fmt.space_before = Pt(int(before))
+            fmt.space_after = Pt(int(after))
+            style.element.xpath("./w:pPr/w:outlineLvl")[0].set(
+                qn("w:val"), str(int(level) - 1 if level != "0" else 9)
+            )
+        counts = {}
+        for b in model["blocks"]:
+            text = "".join(r["t"] for r in b["runs"] if "paper" not in r)
+            level = levels.get(b.get("style"), 0)
+            if level:
+                self.headings.append((level, text))
+            if b.get("anchor"):
+                self.targets[b["anchor"]] = ("Ch", text)
+                match = re.match(
+                    r"^(?:第[一二三四五六七八九十百\d]+[章节]|\d+(?:\.\d+)*|\[\d+\])",
+                    text,
+                )
+                if (
+                    match
+                    and not b.get("list")
+                    and all(set(r) == {"t"} for r in b["runs"])
+                ):
+                    self.numbers[b["anchor"]] = match[0]
+            for r in b["runs"]:
+                if "paper" not in r:
+                    continue
+                kind, key, val, *_ = json.loads(r["paper"])
+                if kind in ("note", "caption"):
+                    label = "note" if kind == "note" else val
+                    counts[label] = counts.get(label, 0) + 1
+                    num = str(counts[label])
+                    if kind == "caption":
+                        self.captions[key] = text
+                    self.targets[key] = (
+                        ("Cn", num)
+                        if kind == "note"
+                        else ("Cc", f"({num})" if val == "公式" else val + " " + num)
+                    )
+
+    def start(self, p, name):
+        self.marks += 1
+        add(p._p, "bookmarkStart", id=self.marks, name=name)
+        return self.marks
+
+    def end(self, p, mark):
+        add(p._p, "bookmarkEnd", id=mark)
+
+    def runs(self, p, block, write_run):
+        # Word's REF \n reads list numbering only. A typed chapter number
+        # or bibliography label needs its own bookmark spanning the prefix.
+        key = block.get("anchor")
+        remaining = len(self.numbers.get(key, ""))
+        number = self.start(p, "Cb" + key) if remaining else None
+        labels = []
+        for run in block["runs"]:
+            if "paper" in run:
+                kind, key, *_ = json.loads(run["paper"])
+                if kind == "caption":
+                    labels.append(self.start(p, "Cf" + key))
+                self.write(p, run)
+            elif remaining:
+                text = run["t"]
+                write_run(p, {"t": text[:remaining]})
+                rest = text[remaining:]
+                remaining = max(0, remaining - len(text))
+                if not remaining:
+                    self.end(p, number)
+                if rest:
+                    write_run(p, {"t": rest})
+            else:
+                write_run(p, run)
+        for label in reversed(labels):
+            self.end(p, label)
+
+    def write(self, p, r):
+        kind, key, val, *opts = json.loads(r["paper"])
+        if kind == "note":
+            mark = self.start(p, "Cn" + key)
+            n = len(self.notes) - 1
+            run = p.add_run()
+            run.font.superscript = True
+            add(run._r, "footnoteReference", id=n)
+            self.end(p, mark)
+            para = add(add(self.notes, "footnote", id=n), "p")
+            run = add(para, "r")
+            add(add(run, "rPr"), "vertAlign", val="superscript")
+            add(run, "footnoteRef")
+            t = add(add(para, "r"), "t")
+            t.set(qn("xml:space"), "preserve")
+            t.text = " " + val
+        elif kind == "caption":
+            mark = self.start(p, "Cc" + key)
+            self.counts[val] = n = self.counts.get(val, 0) + 1
+            p.add_run("(" if val == "公式" else val + " ")
+            field(p, "SEQ " + val + r" \* ARABIC", str(n))
+            if val == "公式":
+                p.add_run(")")
+            self.end(p, mark)
+        elif kind == "toc":
+            if p._p.getparent() == self.doc.element.body:
+                title = p.insert_paragraph_before("目录", style="TOC Heading")
+                title.paragraph_format.keep_with_next = True
+                title.runs[0].bold = True
+                title.runs[0].font.size = Pt(16)
+                title.runs[0].font.color.rgb = RGBColor.from_string("222222")
+            code = rf'TOC \o "1-{key}" \u'
+            if opts[0] == "0":
+                code += r" \n"
+            if opts[1] == "1":
+                code += r" \h"
+            mark = self.start(p, "Ct" + val + str(self.marks))
+            field(
+                p,
+                code,
+                "\n".join(t for level, t in self.headings if level <= int(key))
+                or "请更新目录",
+            )
+            self.end(p, mark)
+        else:
+            prefix, result = self.targets.get(key, ("Ch", "错误！未找到引用源。"))
+            if key in self.captions and val == "text":
+                prefix = "Cf"
+                result += self.captions[key]
+            if key in self.numbers and val == "number":
+                prefix = "Cb"
+                result = self.numbers[key]
+            code = (
+                "PAGEREF" if val == "page" else "NOTEREF" if prefix == "Cn" else "REF"
+            )
+            switch = r" \n" if val == "number" and prefix == "Ch" else ""
+            if opts[0] == "1":
+                switch += r" \h"
+            field(p, f"{code} {prefix}{key}{switch}", "?" if val == "page" else result)
+
+    def finish(self):
+        if len(self.notes) > 2:
+            package = self.doc.part.package
+            part = Part(
+                PackURI("/word/footnotes.xml"),
+                CT.WML_FOOTNOTES,
+                etree.tostring(self.notes, encoding="UTF-8", xml_declaration=True),
+                package,
+            )
+            self.doc.part.relate_to(part, RT.FOOTNOTES)
+
+
+def pack(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def read_styles(doc, page, align):
+    for n in range(1, 7):
+        name = f"Heading {n}"
+        if name not in doc.styles:
+            continue
+        style = doc.styles[name]
+        fmt = style.paragraph_format
+        font = style.font
+        if font.size is None or (fmt.alignment is None and fmt.line_spacing is None):
+            continue
+        names = style.element.xpath("./w:rPr/w:rFonts/@w:eastAsia")
+        family = names[0] if names else font.name
+        if not family or not re.fullmatch(RUN["font"], family):
+            continue
+        level = style.element.xpath("./w:pPr/w:outlineLvl/@w:val")
+        lvl = int(level[0]) + 1 if level and level[0].isdigit() else n
+
+        def pts(v):
+            return str(min(120, max(0, round(v.pt)))) if v else "0"
+
+        a = next((k for k, v in align.items() if v == fmt.alignment), "left")
+        page[f"h{n}"] = pack(
+            [
+                family,
+                str(min(99, max(1, round(font.size.pt)))),
+                "#" + str(font.color.rgb or "000000").lower(),
+                "1" if font.bold else "0",
+                a,
+                pts(fmt.space_before),
+                pts(fmt.space_after),
+                str(lvl if lvl <= 6 else 0),
+                pts(fmt.left_indent),
+                "1" if font.italic else "0",
+                f"{fmt.line_spacing:g}" if fmt.line_spacing in (1, 1.5, 2) else "1.5",
+            ]
+        )
+
+
+class PaperReader:
+    """Replace supported fields by one atom, never evaluate instructions."""
+
+    def __init__(self, doc, page, align, warnings):
+        read_styles(doc, page, align)
+        self.fields = {}
+        self.anchors = {}
+        self.skip = set()
+        notes = {}
+        for rel in doc.part.rels.values():
+            if rel.reltype != RT.FOOTNOTES or rel.is_external:
+                continue
+            root = etree.fromstring(
+                rel.target_part.blob,
+                etree.XMLParser(resolve_entities=False, no_network=True),
+            )
+            for item in root.findall(qn("w:footnote")):
+                text = "".join(t.text or "" for t in item.iter(qn("w:t"))).strip()
+                if len(text) > 800:
+                    warnings.add("脚注仅保留前 800 字")
+                notes[item.get(qn("w:id"))] = text[:800]
+        body = doc.element.body
+        # Native automatic tables are often wrapped in a block content control.
+        # Unwrap only TOCs. The editor supplies its own title.
+        for control in body.xpath("./w:sdt"):
+            paragraphs = control.xpath("./w:sdtContent/w:p")
+            codes = control.xpath("./w:sdtContent/w:p/w:r/w:instrText/text()")
+            if not any(re.match(r"^\s*TOC\b", code, re.IGNORECASE) for code in codes):
+                continue
+            for para in paragraphs:
+                if para.xpath("./w:pPr/w:pStyle[@w:val='TOCHeading']"):
+                    continue
+                control.addprevious(para)
+        blocks = list(body.xpath(".//w:p"))
+        toc_titles = {s.style_id for s in doc.styles if s.name == "TOC Heading"}
+        bookmarks = {}
+        for i, p in enumerate(blocks):
+            for name in p.xpath("./w:bookmarkStart/@w:name"):
+                if re.fullmatch(r"Ch[A-Za-z]\w{0,35}", name, re.ASCII):
+                    self.anchors[p] = name[2:]
+                elif re.fullmatch(r"_Ref\d{1,20}", name) and p.xpath(
+                    "./w:pPr/w:pStyle"
+                ):
+                    self.anchors.setdefault(p, f"Heading{i}")
+                else:
+                    continue
+                bookmarks[name] = self.anchors[p]
+        # Only consume a cached result once the matching end has been found.
+        stack = []
+        for i, p in enumerate(blocks):
+            marks = {}
+            for node in p:
+                if node.tag == qn("w:bookmarkStart"):
+                    marks[node.get(qn("w:id"))] = node.get(qn("w:name"), "")
+                if node.tag == qn("w:bookmarkEnd"):
+                    marks.pop(node.get(qn("w:id")), None)
+                mark = next(
+                    (
+                        n
+                        for n in reversed(marks.values())
+                        if n.startswith(("Cn", "Cc", "Ct"))
+                    ),
+                    "",
+                )
+                foot = node.find(qn("w:footnoteReference"))
+                if foot is not None:
+                    key = foot.get(qn("w:id"))
+                    if notes.get(key):
+                        uid = (
+                            mark[2:]
+                            if mark.startswith("Cn")
+                            else f"Note{i}_{len(self.fields)}"
+                        )
+                        self.atom(node, ["note", uid, notes[key]], warnings)
+                    else:
+                        warnings.add("缺少脚注正文")
+                if node.tag == qn("w:fldSimple"):
+                    d = self.decode(node.get(qn("w:instr"), ""), mark, bookmarks)
+                    if d:
+                        self.atom(node, d, warnings)
+                tag = node.find(qn("w:fldChar"))
+                flag = tag.get(qn("w:fldCharType")) if tag is not None else ""
+                if flag == "begin":
+                    stack.append([i, node, mark, ""])
+                elif flag == "end" and stack:
+                    start, first, name, code = stack.pop()
+                    if stack:
+                        continue
+                    data = self.decode(code, name, bookmarks)
+                    if not data or (start != i and data[0] != "toc"):
+                        continue
+                    if start != i and any(
+                        x.getparent() != body for x in blocks[start : i + 1]
+                    ):
+                        continue
+                    if not self.atom(first, data, warnings):
+                        continue
+                    if data[0] == "toc" and start:
+                        prev = blocks[start - 1]
+                        styles = prev.xpath("./w:pPr/w:pStyle/@w:val")
+                        if (
+                            styles
+                            and styles[0] in toc_titles
+                            and "".join(prev.xpath("./w:r/w:t/text()")).strip()
+                            == "目录"
+                        ):
+                            self.skip.add(prev)
+                    for j in range(start, i + 1):
+                        para = blocks[j]
+                        nodes = list(para)
+                        lo = nodes.index(first) + 1 if j == start else 0
+                        hi = nodes.index(node) + 1 if j == i else len(nodes)
+                        for cached in nodes[lo:hi]:
+                            self.fields[cached] = None
+                        if j != start and all(
+                            x.tag == qn("w:bookmarkEnd") for x in nodes[hi:]
+                        ):
+                            self.skip.add(para)
+                    if data[0] == "caption":
+                        before = first.getprevious()
+                        after = node.getnext()
+                        if (
+                            before is not None
+                            and before.tag == qn("w:r")
+                            and "".join(t.text or "" for t in before.iter(qn("w:t")))
+                            == " "
+                        ):
+                            self.fields[before] = None
+                            before = before.getprevious()
+
+                        if before is not None and "".join(
+                            t.text or "" for t in before.iter(qn("w:t"))
+                        ).strip() in ("图", "表", "("):
+                            self.fields[before] = None
+                        if (
+                            after is not None
+                            and "".join(t.text or "" for t in after.iter(qn("w:t")))
+                            == ")"
+                        ):
+                            self.fields[after] = None
+                elif stack:
+                    stack[-1][3] += "".join(
+                        t.text or "" for t in node.findall(qn("w:instrText"))
+                    )
+
+    def atom(self, node, data, warnings):
+        try:
+            validate_paper(pack(data))
+        except ValueError:
+            warnings.add("部分域无法识别，保留可用的显示文字")
+            return False
+        self.fields[node] = {"t": "\ufffc", "paper": pack(data)}
+        return True
+
+    @staticmethod
+    def decode(code, mark, bookmarks):
+        tokens = code.strip().split()
+        if not tokens:
+            return
+        op = tokens[0].upper()
+        link = "1" if "\\h" in tokens else "0"
+        if op == "TOC":
+            depth = re.search(r"1-([1-6])", code)
+            leader = re.match(r"Ct(dots|line|none)", mark)
+            return [
+                "toc",
+                depth[1] if depth else "3",
+                leader[1] if leader else "dots",
+                "0" if "\\n" in tokens else "1",
+                link,
+            ]
+        if len(tokens) < 2:
+            return
+        name = tokens[1].strip('"')
+        if op == "SEQ" and mark.startswith("Cc") and name in ("表", "图", "公式"):
+            return ["caption", mark[2:], name]
+        if op in ("REF", "PAGEREF", "NOTEREF"):
+            key = bookmarks.get(
+                name,
+                name[2:] if name.startswith(("Ch", "Cc", "Cn", "Cf", "Cb")) else "",
+            )
+            if key:
+                mode = (
+                    "page"
+                    if op == "PAGEREF"
+                    else "number"
+                    if "\\n" in tokens
+                    or op == "NOTEREF"
+                    or name.startswith(("Cc", "Cb"))
+                    else "text"
+                )
+                return ["ref", key, mode, link]

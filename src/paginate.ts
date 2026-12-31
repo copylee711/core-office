@@ -3,7 +3,7 @@ import { Decoration, type EditorView } from 'prosemirror-view'
 import type { Layout } from './wordModel'
 
 // Widgets only change the presentation. They never enter the document or undo log.
-export function paginate(view: EditorView, page: Layout) {
+export function paginate(view: EditorView, page: Layout, reserves:number[] = []) {
   const dom = view.dom,
     doc = view.state.doc
   let pages = 1
@@ -14,10 +14,11 @@ export function paginate(view: EditorView, page: Layout) {
     const origin = dom.getBoundingClientRect()
     const scale = origin.width / dom.offsetWidth || 1
     const capacity = page.h - page.top - page.bottom
+    const reserved=()=>Math.min(capacity*0.43,reserves[pages]||0)
     let pageStart = 0,
-      end = capacity
+      end = capacity-reserved()
     function next(pos: number, y: number) {
-      const height = Math.max(0, end - y + page.top + page.bottom + 24)
+      const height = Math.max(0, end + reserved() - y + page.top + page.bottom + 24)
       pages++
       deco.push(
         Decoration.widget(
@@ -33,7 +34,7 @@ export function paginate(view: EditorView, page: Layout) {
         ),
       )
       pageStart = y
-      end = y + capacity
+      end = y + capacity-reserved()
     }
     // Look ahead across linked paragraphs once, in flow coordinates before page spacers.
     const linkedEnds = new Map<number, number>()

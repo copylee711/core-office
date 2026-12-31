@@ -56,6 +56,10 @@ try {
     const { checkWordCases } = await import('./word_cases.mjs')
     await checkWordCases(open, shot)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--paper')) {
+    const { checkPaper } = await import('./paper_cases.mjs')
+    await checkPaper(open, shot, python)
+    assert.deepEqual(errors, [])
   } else await runFullSuite()
   async function runFullSuite() {
   const a = await open('docx')
@@ -447,9 +451,9 @@ try {
   await a.locator('.ProseMirror .h1').first().click()
   await a.getByText('引用', { exact: true }).click()
   await a.getByRole('button', { name: '插入目录' }).click()
-  await v.locator('.ProseMirror .h2').filter({ hasText: '目录' }).waitFor()
+  await v.locator('.ProseMirror .paper-toc').waitFor()
   await a.getByTitle('撤销', { exact: true }).click()
-  await v.locator('.ProseMirror .h2').filter({ hasText: '目录' }).waitFor({ state: 'detached' })
+  await v.locator('.ProseMirror .paper-toc').waitFor({ state: 'detached' })
   await a.getByText('开始', { exact: true }).click()
   // Click inline picture -> resize width via contextual 图片 Ribbon tab and verify sync.
   await a.locator('.ProseMirror img[alt=文档图片]').first().click()

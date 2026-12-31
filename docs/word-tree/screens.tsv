@@ -34,3 +34,15 @@ R05	Core	表格空格修订宽屏	table-revision.png
 R05	Core	表格空格修订窄屏	table-revision-narrow.png
 N05	Core	链接旁操作浮层宽屏	link-tools-wide.png
 N05	Core	链接旁操作浮层窄屏	link-tools-narrow.png
+C01 C11	Core	目录设置宽屏	paper-toc-1440.png
+C01 C11	Core	目录设置窄屏	paper-toc-390.png
+C02	Core	底部脚注编辑宽屏	paper-note-1440.png
+C02	Core	底部脚注编辑窄屏	paper-note-390.png
+H12	Core	修改标题样式宽屏	paper-style-1440.png
+H12	Core	修改标题样式窄屏	paper-style-390.png
+C05 C16	Core	插入题注宽屏	paper-caption-1440.png
+C05 C16	Core	插入题注窄屏	paper-caption-390.png
+C05 C18	Core	交叉引用宽屏	paper-ref-1440.png
+C05 C18	Core	交叉引用窄屏	paper-ref-390.png
+H12 C01 C02 C18	Core	论文重载与页码宽屏	paper-result-1440.png
+H12 C01 C02 C18	Core	论文重载与页码窄屏	paper-result-390.png

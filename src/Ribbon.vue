@@ -136,7 +136,11 @@ function set(k: string, v: string) {
   else if (sheet.value) emit('action', 'cellStyle', k + '=' + v)
   else setValue(key(k), v)
 }
-const headingSizes: Record<string, number> = { h1: 22, h2: 18, h3: 16, h4: 14, h5: 12, h6: 11 }
+import {definition,headingKeys,type HKey} from './paper'
+const headingStyle=computed(()=>{
+  const k=prop('style') as HKey
+  return fmt.value==='docx'&&headingKeys.includes(k)?definition(word.layout,k):undefined
+})
 const size = computed(() =>
   Number(
     prop('size') ||
@@ -146,10 +150,10 @@ const size = computed(() =>
           ? target.value.startsWith('title')
             ? 36
             : 20
-          : headingSizes[prop('style') || ''] || 10.5),
+          : headingStyle.value?.[1] || 10.5),
   ),
 )
-const font = computed(() => prop('font') || (sheet.value ? 'Calibri' : '等线'))
+const font = computed(() => prop('font') || headingStyle.value?.[0] || (sheet.value ? 'Calibri' : '等线'))
 const fontGroups = [
   { label: '主题字体', items: ['等线', '等线 Light'] },
   { label: '中文字体', items: ['宋体', '黑体', '微软雅黑', '楷体', '仿宋'] },
@@ -174,6 +178,8 @@ const styles = [
   ['标题 2', 'h2'],
   ['标题 3', 'h3'],
   ['标题 4', 'h4'],
+  ['标题 5', 'h5'],
+  ['标题 6', 'h6'],
   ['引用', 'quote'],
 ]
 const activeStyleLabel = computed(() => styles.find(([, c]) => c === (prop('style') || ''))?.[0] || '正文')
@@ -763,6 +769,7 @@ function stepDecimal(delta: number) {
             :style="{ fontSize: [14, 14, 23, 20, 17][i] + 'px' }"
             :class="{ chosen: (prop('style') || '') === code }"
             :disabled="!active"
+            @contextmenu.prevent="code.startsWith('h') && word.run('modifyStyle',code)"
             @click="set('style', code)"
           >
             {{ label }}</button
@@ -843,6 +850,10 @@ function stepDecimal(delta: number) {
     <template v-else-if="tab === '引用' && fmt === 'docx'">
       <button class="cmd" :disabled="!active" @click="word.run('toc')"><BookMarked />插入目录</button>
       <button class="cmd" :disabled="!active" @click="word.run('footnote')"><FilePenLine />插入脚注</button>
+      <button class="cmd" :disabled="!active" @click="word.run('crossRef')"><Link2/>交叉引用</button>
+      <button class="cmd" :disabled="!active" @click="word.run('caption')"><FilePenLine/>插入题注</button>
+      <button class="cmd" title="更新目录和交叉引用 (F9)" @click="word.run('updateFields')"><BookMarked/>更新域</button>
+      <button class="cmd" :disabled="!active" @click="word.run('modifyStyle')">修改样式</button>
       <button class="cmd" :disabled="!active" @click="word.run('endnote')"><FileText />插入尾注</button>
       <button class="cmd" :disabled="!active" @click="word.run('cite')"><BookOpenText />引文</button>
       <button class="cmd" :disabled="!active" @click="set('style', 'quote')"><Quote />引用段落</button>
@@ -1328,11 +1339,13 @@ function stepDecimal(delta: number) {
     </div>
     <div v-if="menu === 'styles'" class="pop pop-styles" :style="popStyle">
       <div class="pop-title">文档样式</div>
+      <button v-if="fmt==='docx'" :disabled="!active" @click="(word.run('modifyStyle'),menu='')">修改样式…</button>
       <button
         v-for="[label, code] in styles"
         :key="code"
         :disabled="!active"
         :class="['style-opt', 'st-' + (code || 'normal'), { active: (prop('style') || '') === code }]"
+        @contextmenu.prevent="code.startsWith('h') && (word.run('modifyStyle',code),menu='')"
         @click="(set('style', code), (menu = ''))"
       >
         <span class="style-preview">{{ label }}</span>

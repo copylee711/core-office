@@ -27,8 +27,8 @@ H07	开始	段落	四种对齐、边框、底纹、段落排序、编辑标记	�
 H08	开始	段落	行距、左缩进、首行、段前后、预览	部分	P1	Home:32-33	LineSpacingGallery ParagraphDialog	补右侧、悬挂、最小/固定/多倍值、同样式不加距，核字符与磅
 H09	开始	段落	换行和分页	回归	P1			孤行控制、与下段同页、段中不分页、段前分页分别跨页测
 H10	开始	段落	制表位	待核	P1		TabsDialog	网页可设位置、左中右对齐、引导符、默认间距与清除
-H11	开始	样式	正文、无间距、标题1–4、引用	部分	P1	Home:34-38	StylesPane	标题默认黑色作为项目偏好，不覆盖导入格式
-H12	开始	样式	修改定义、格式、段落、大纲级别	待核	P1		StylesModifyStyle	桌面实测仅本文档，存量与新增标题同步，区分直接格式
+H11	开始	样式	正文、无间距、标题 1–6、引用	部分	P1	Home:34-38	StylesPane	标题 1–6 可从样式菜单应用，标题默认黑色是项目偏好。仍需核对自定义样式库。
+H12	开始	样式	修改定义、格式、段落、大纲级别	部分	P1		StylesModifyStyle	已测标题 1 批量改字号和居中、预览、只读同步和 Word 重存。仅本文档，未含继承链与后续样式。
 H13	开始	编辑	查找、替换、全选、左侧导航	回归	P1	Home:39-40		定位目标应可见，过滤与替换后保持上下文
 H14	开始	服务	听写、加载项、第三方助手	待核	P3	Home:41-42,44-46		按账号出现，外发内容须独立授权，AI规划不计实现
 H15	开始	剪贴板	选择性粘贴、默认粘贴与多项剪贴板	待核	P2		PasteSetDefault ShowClipboard PasteSpecialDialog	纯文本、列表、表格与外部图
@@ -80,24 +80,24 @@ L07	布局	页面外观	水印、底色、页面边框	部分	P2	Layout:19-20		�
 L08	布局	分节	分节符与连续分节	待核	P1		SectionBreakInsert BreakInsertDialog	跨节方向、栏数和重排
 L09	布局	排版	自动与手动断字	待核	P2		HyphenationMenu HyphenationAutomatic HyphenationManual	混合语言与禁止断字
 L10	布局	排版	页面文字方向	待核	P2		TextDirectionGalleryWord TextDirectionOptionsDialog	竖排后页眉和表格
-C01	引用	目录	按标题生成静态项目列表	部分	P0	Insert:7 References:1	TableOfContentsGallery TableOfContentsUpdate TableOfContentsRemove	无标题也应显示占位，提供更新、设置、删除；排除自身，核页码、引导符、链接及级别
-C02	引用	注释	脚注、编辑与前后跳转	部分	P0	References:2 View:10	FootnoteInsert FootnoteEndnoteDialog	当前按方括号计数并追加文末，需按锚点排序，底部编辑区可见，核格式及分页
+C01	引用	目录	根据标题插入可更新目录	部分	P0	Insert:7 References:1	TableOfContentsGallery TableOfContentsUpdate TableOfContentsRemove	按大纲级别实时生成，目录不进入标题列表。单个目录暂不支持跨多页流排。
+C02	引用	注释	脚注、编辑与前后跳转	部分	P0	References:2 View:10	FootnoteInsert FootnoteEndnoteDialog	两页倒序插入、重新编号、编辑、删除、撤销和原生 DOCX 往返。长注跨页和分节编号待补。
 C03	引用	注释	尾注、跳转与编号	部分	P1	References:3 View:11	EndnoteInsertWord	脚注与尾注分开编号，文末或节末另核
 C04	引用	引文	来源、作者、标题、年份、出版物或网址、插入与更新、生成书目	部分	P1	References:4	CitationInsert BibliographyManageSources BibliographyStyle	网页抽查看到Mendeley、RefWorks和更多加载项，保留本地原生路径，核文内与文末制式一致
-C05	引用	编号	题注、交叉引用、图表目录	待核	P1		CaptionInsert CrossReferenceInsert TableOfFiguresUpdate	图下表上、公式右编号、文献序号以稳定目标关联，移动删除后更新
+C05	引用	编号	题注、交叉引用、图表目录	部分	P1		CaptionInsert CrossReferenceInsert TableOfFiguresUpdate	图、表、公式题注和交叉引用已接入。图表目录与公式右侧对齐待补。
 C06	引用	索引	索引项、索引与引证目录	待核	P3		IndexMarkEntry IndexInsert TableOfAuthoritiesInsert	桌面扩展，先评估域兼容
 C07	引用	域	插入、编辑、代码与底纹	待核	P1		FieldInsert EditField FieldCodesToggle FieldShading	代码与结果分开存储
 C08	引用	域	更新、锁定、解锁与解除链接	待核	P1		FieldsUpdate FieldsLock FieldsUnlock FieldsUnlink	解除前保留当前结果
 C09	引用	域	前后定位	待核	P2		FieldNext FieldPrevious	嵌套域选区
 C10	引用	目录	标记条目、添加级别、重建	待核	P2		TableOfContentsMarkEntry TableOfContentsAddTextGallery TableOfContentsRebuild	自定义条目与大纲同步
-C11	引用	目录	设置、更新与删除	待核	P1		TableOfContentsDialog TableOfContentsUpdate TableOfContentsRemove	更新页码与整个目录分别测试
+C11	引用	目录	设置、更新与删除	部分	P1		TableOfContentsDialog TableOfContentsUpdate TableOfContentsRemove	可更新、设置级别、页码、前导符和跳转，支持删除。自动更新全文，未拆分仅更新页码。
 C12	引用	脚注	分隔符与延续说明	待核	P2		FootnoteSeparatorWord FootnoteContinuationNotice FootnoteContinuationSeparator	长注跨页
 C13	引用	注释	脚注尾注转换与编号选项	待核	P1		FootnotesConvertAll EndnoteOrFootnoteConvert FootnoteEndnoteOptions	同一引用只转换一次
 C14	引用	文献	新来源与占位符	待核	P2		BibliographyAddNewSource BibliographyAddNewPlaceholder	补全来源后引用一致
 C15	引用	文献	样式切换与书目生成	待核	P1		BibliographyStyle BibliographyGallery BibliographyInsert	数字与作者年份制切换
-C16	引用	题注	题注编号与章节号	待核	P1		CaptionInsert InsertCaptionNumbering	插图移动后更新序号
+C16	引用	题注	题注编号与章节号	部分	P1		CaptionInsert InsertCaptionNumbering	图、表、公式独立顺序编号并写入 SEQ。按章节重启和任意标签待补。
 C17	引用	题注	图表目录插入和更新	待核	P1		TableOfFiguresInsert TableOfFiguresUpdate	按标签过滤和跳转
-C18	引用	引用	交叉引用与目标更新	待核	P1		CrossReferenceInsert FieldsUpdate	编号、全文、页码、失效提示
+C18	引用	引用	交叉引用与目标更新	部分	P1		CrossReferenceInsert FieldsUpdate	已测稳定目标、文字与页码、右键编辑、跳转、失效提示和撤销。复杂多级编号和第三方书签待补。
 C19	引用	索引	标记与建立索引	待核	P2		IndexMarkEntry IndexInsert IndexUpdate	中文排序和页码范围
 C20	引用	引证	引证类别、标记与更新	待核	P2		CitationMark TableOfAuthoritiesEditCategory TableOfAuthoritiesUpdate	法律引证与普通书目分开
 R01	审阅	检查	编辑器、重复词、空格、标点、字数、辅助功能	部分	P2	Home:43 Review:1-7	WordCount WritingAssistanceCheckDocument	内置规则与完整拼写语法服务分开，核定位与选区计数

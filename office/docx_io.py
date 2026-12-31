@@ -29,6 +29,7 @@ NUM_FORMAT = {
 BULLETS = {"circle": "○", "square": "▪", "disc": "•"}
 
 from .equation import read_math, write_math
+from .paper_io import PaperReader, PaperWriter
 from .word import PAGE, PAGE_FORMATS, RUN, require, validate
 
 ALIGN = {
@@ -81,10 +82,10 @@ def _check(data, warnings):
                     warnings.add("保留支持的超链接，不请求外部资源")
         body = package.read("word/document.xml")
         if re.search(
-            rb"<w:(?:footnoteReference|endnoteReference|commentReference|commentRangeStart)\b",
+            rb"<w:(?:endnoteReference|commentReference|commentRangeStart)\b",
             body,
         ):
-            warnings.add("原文件的脚注、尾注或批注不会导入")
+            warnings.add("原文件的尾注或批注不会导入")
         if re.search(
             rb"<w:(?:moveFrom|moveTo|rPrChange|pPrChange|tblGridChange|trPrChange|tcPrChange|sectPrChange)\b",
             body,
@@ -159,8 +160,8 @@ FLOW = {
 }
 
 
-def _paragraph(p, warnings, numbers, rev_mode="base", rev_log=None):
-    attrs = {}
+def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
+    attrs = {"anchor": paper.anchors[p._p]} if p._p in paper.anchors else {}
     style = p.style.name if p.style else ""
     heading = re.search(r"(?:Heading|标题)\s*([1-6])", style, re.IGNORECASE)
     if heading:
@@ -377,8 +378,16 @@ def _paragraph(p, warnings, numbers, rev_mode="base", rev_log=None):
                         runs.append({"t": text, **marks})
 
     for node in p._p.xpath(
-        "./w:r|./w:hyperlink|./w:ins|./w:del|./m:oMath|./m:oMathPara"
+        "./w:r|./w:fldSimple|./w:hyperlink|./w:ins|./w:del|./m:oMath|./m:oMathPara"
     ):
+        if node in paper.fields:
+            if paper.fields[node]:
+                blocks[-1]["runs"].append(paper.fields[node])
+            continue
+        if node.tag == qn("w:fldSimple"):
+            for child in node.findall(qn("w:r")):
+                append_run(child)
+            continue
         if node.tag in (qn("w:ins"), qn("w:del")):
             is_ins = node.tag == qn("w:ins")
             author = (node.get(qn("w:author")) or "外部作者")[:80]
@@ -556,6 +565,7 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                     page["pageStart"] = start
                 else:
                     warnings.add("超出范围的页码起始值已恢复默认")
+    paper = PaperReader(doc, page, ALIGN, warnings)
     numbers = {}
     parts = doc.part.rels.values()
     for rel in parts:
@@ -628,6 +638,7 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                                 Paragraph(p_el, el),
                                 warnings,
                                 numbers,
+                                paper,
                                 rev_mode=rev_mode,
                                 rev_log=rev_log,
                             )
@@ -692,9 +703,11 @@ def read_docx(data, revisions_out=None, rev_mode="base"):
                             b.pop("vmerge", None)
                 for _, _, b in row_blocks:
                     blocks.append(b)
-        else:
+        elif el._p not in paper.skip:
             blocks.extend(
-                _paragraph(el, warnings, numbers, rev_mode=rev_mode, rev_log=rev_log)
+                _paragraph(
+                    el, warnings, numbers, paper, rev_mode=rev_mode, rev_log=rev_log
+                )
             )
         require(len(blocks) <= 3000)
     if not blocks:
@@ -918,7 +931,7 @@ def _watermark(section, text):
     )
 
 
-def _write(p, block, num_id=None, block_revs=None, rev_counter=None):
+def _write(p, block, num_id=None, block_revs=None, rev_counter=None, paper=None):
     style = block.get("style", "")
     if style.startswith("h"):
         p.style = "Heading " + style[1:]
@@ -963,21 +976,19 @@ def _write(p, block, num_id=None, block_revs=None, rev_counter=None):
             el.set(qn("w:color"), "446995" if kind == "left" else "888888")
             pbdr.append(el)
         p._p.get_or_add_pPr().append(pbdr)
-    if not block_revs:
-        for r in block["runs"]:
-            _run(p, r)
+    # Emit native revisions only where offsets map directly onto ordinary text.
+    if (
+        not block_revs
+        or len(block_revs) != 1
+        or any(
+            {"paper", "img", "math", "cite", "link"} & r.keys() for r in block["runs"]
+        )
+    ):
+        paper.runs(p, block, _run)
         return
-    # Emit runs with native OOXML w:del / w:ins at local character offsets.
     from datetime import UTC, datetime
 
     text_full = "".join(r["t"] for r in block["runs"])
-    has_special = any(
-        "img" in r or "math" in r or "cite" in r or "link" in r for r in block["runs"]
-    )
-    if has_special or len(block_revs) != 1:
-        for r in block["runs"]:
-            _run(p, r)
-        return
     rev = block_revs[0]
     local_start = max(0, min(len(text_full), rev["local_start"]))
     removed = rev["removed"]
@@ -1088,9 +1099,10 @@ def write_docx(model, revisions=None):
     for i, size in enumerate((22, 18, 16, 14, 12, 11), 1):
         style = doc.styles[f"Heading {i}"]
         style.font.size = Pt(size)
-        style.font.color.rgb = RGBColor.from_string("2873BF")
+        style.font.color.rgb = RGBColor.from_string("000000")
         style.paragraph_format.space_before = Pt(9)
         style.paragraph_format.space_after = Pt(6)
+    paper = PaperWriter(doc, model, ALIGN)
     block_rev_map: dict[int, list] = {}
     if revisions:
         # Map flat text offsets of pending suggestions onto individual blocks.
@@ -1174,7 +1186,11 @@ def write_docx(model, revisions=None):
         if next_style != variant:
             variant = next_style
             num_id = _numbering(doc, variant) if variant else None
-        _write(p, block, num_id, block_rev_map.get(index), rev_counter)
+        mark = paper.start(p, "Ch" + block["anchor"]) if block.get("anchor") else None
+        _write(p, block, num_id, block_rev_map.get(index), rev_counter, paper)
+        if mark:
+            paper.end(p, mark)
+    paper.finish()
     output = io.BytesIO()
     doc.save(output)
     return output.getvalue()

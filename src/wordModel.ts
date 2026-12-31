@@ -2,7 +2,7 @@ import { renderMath, parseMath, linearMath } from './equation'
 import { Schema, type Node as PMNode, type MarkSpec, type NodeSpec } from 'prosemirror-model'
 export type Styles = Record<string, string>
 export type Block = { runs: Styles[]; [key: string]: string | Styles[] }
-export type Layout = {
+export type Layout = Partial<Record<'h1'|'h2'|'h3'|'h4'|'h5'|'h6',string>> & {
   w: number
   h: number
   top: number
@@ -42,6 +42,7 @@ const runCSS: Record<string, (v: string) => string> = {
   link: () => 'color:#1155cc;text-decoration:underline;cursor:pointer',
 }
 const paraAttrs = [
+  'anchor',
   'align',
   'style',
   'list',
@@ -67,6 +68,7 @@ const markValue: Record<string, RegExp> = {
   script: /^(sup|sub)$/,
 }
 const paraValue: Record<string, RegExp> = {
+  anchor: /^[A-Za-z][A-Za-z0-9_]{0,35}$/,
   style: /^(h[1-6]|compact|quote)$/,
   align: /^(left|right|center|justify)$/,
   list: /^(number|bullet)$/,
@@ -202,6 +204,10 @@ export const schema = new Schema({
     },
     text: { group: 'inline' },
     br: { inline: true, group: 'inline', selectable: false, toDOM: () => ['br'], parseDOM: [{ tag: 'br' }] },
+    paper: {
+      inline:true, group:'inline', atom:true, attrs:{paper:{}},
+      toDOM:()=>['span',{class:'paper-field'}],
+    },
     math: {
       group: 'inline',
       inline: true,
@@ -343,6 +349,7 @@ export function fromModel(model: WordModel) {
   for (const p of model.blocks) {
     const text: PMNode[] = []
     for (const r of p.runs) {
+      if(r.paper){text.push(schema.nodes.paper.create(r));continue}
       if (r.math || r.cite) {
         text.push(schema.nodes[r.math ? 'math' : 'cite'].create(r))
         continue
@@ -379,7 +386,7 @@ export function toModel(doc: PMNode, page: Layout): WordModel {
     if (cell) p.cell = cell
     node.forEach((n) => {
       const r: Styles = { t: n.text ?? (n.type.name === 'br' ? '\n' : '\ufffc') }
-      if (['picture', 'math', 'cite'].includes(n.type.name)) {
+      if (['picture', 'math', 'cite','paper'].includes(n.type.name)) {
         for (const [key, val] of Object.entries(n.attrs)) if (val) r[key] = String(val)
       } else for (const m of n.marks) r[m.type.name] = m.attrs.v
       p.runs.push(r)
@@ -405,7 +412,7 @@ export function toModel(doc: PMNode, page: Layout): WordModel {
     left: page.left,
     right: page.right,
   }
-  for (const k of ['header', 'footer', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols'] as const)
+  for (const k of ['h1','h2','h3','h4','h5','h6','header', 'footer', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols'] as const)
     if (page[k]) pg[k] = page[k]
   return { blocks, page: pg }
 }

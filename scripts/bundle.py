@@ -22,6 +22,8 @@ names = [
     "office/web.py",
     "src/App.vue",
     "src/Word.vue",
+    "src/paper.ts",
+    "src/PaperTools.vue",
     "src/InsertTools.vue",
     "src/equation.ts",
     "office/equation.py",
@@ -40,6 +42,7 @@ names = [
     "src/ContextMenu.vue",
     "src/DrawPad.vue",
     "office/word.py",
+    "office/paper_io.py",
     "office/docx_io.py",
     "src/Review.vue",
     "src/Ribbon.vue",
@@ -50,8 +53,10 @@ names = [
     "scripts/bundle.py",
     "scripts/accept.mjs",
     "scripts/word_cases.mjs",
+    "scripts/paper_cases.mjs",
     "tests/test_store.py",
     "tests/test_word.py",
+    "tests/test_paper.py",
     "integration/test_homepage.py",
 ]
 notices = root / "dist/THIRD-PARTY-NOTICES.txt"
