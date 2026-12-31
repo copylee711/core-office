@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1220px;padding:0 18px 5em;color:#162d40;background:#f6f8fb;font:15px/1.55 system-ui,sans-serif}header{position:sticky;top:0;background:#f6f8fb;padding:16px 0 10px;border-bottom:1px solid #cad7e1}
 h1{font-size:22px;margin:0 0 10px}nav,.tools,.pictures{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input,select,button{font:inherit;border:1px solid #bacbd8;background:white;border-radius:6px;padding:6px 10px;color:inherit}button,summary{cursor:pointer}
+input,select,button{max-width:100%;font:inherit;border:1px solid #bacbd8;background:white;border-radius:6px;padding:6px 10px;color:inherit}button,summary{cursor:pointer}
 button[aria-pressed=true]{background:#184f89;color:white}input[type=search]{flex:1;min-width:160px}.tools{margin:10px 0 0}
 details{background:white;margin:12px 0;border:1px solid #dbe3ea;border-radius:8px;overflow:hidden}summary{background:#e6eef8;color:#194575;padding:10px 15px;font-weight:650}
 article{padding:12px 16px;border-top:1px solid #e0e8ee;overflow-wrap:anywhere}article:first-of-type{border:0}b{margin-right:12px}
@@ -13,7 +13,7 @@ small,p{color:#495e70}p{margin:5px 0}small{font-size:13px}a{color:#135797;margin
 </style>
 <header><h1>Word 功能对照<span id="count"></span></h1><nav></nav>
 <div class="tools"><input aria-label="搜索" type="search" placeholder="搜索节点、名称、命令 ID 或差距"><select aria-label="分支"></select>
-<label><input type="checkbox">有截图</label><button id="fold">全部折叠</button></div></header>
+<select id="filter" aria-label="跟进状态"></select><label><input type="checkbox">有截图</label><button id="fold">全部折叠</button></div></header>
 <p id="hint"></p><main></main>
 <script src="records.js"></script>
 <script src="../../output/tree/photos.js"></script>
@@ -29,11 +29,15 @@ if(!window.wordPhotos){
  label.querySelector('input').disabled=true;label.append('（需先运行 scripts/word_tree.py）')
 }
 const $=s=>document.querySelector(s), main=$('main'), query=$('input'), branch=$('select'), pics=$('[type=checkbox]')
+const filter=$('#filter')
 let mode=0
 function add(parent,tag,str=''){const el=document.createElement(tag);el.textContent=str;parent.append(el);return el}
 function choose(i,term=''){
  mode=i;query.value=term;pics.checked=false;pics.parentElement.hidden=i!==0
  document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
+ const choices=[['全部状态','待核','部分','回归','已验','暂缓'],['全部控件','可展开','已禁用','无标签'],['全部命令','已关联 Core','未关联 Core','无标识'],[]][i]
+ filter.replaceChildren(...choices.map((name,n)=>new Option(name,n?name:'')))
+ filter.hidden=!choices.length
  branch.replaceChildren(new Option('全部分支',''))
  for(const tab of new Set(data[i].map(r=>r[0])))branch.add(new Option(tab,tab))
  $('#hint').textContent=['回归表示已有代码、仍需实测。截图来自历史样本，点击可看原图。','简化功能区快照。点击编号查看 Core 差距。','中文名称来自本机 Word。可搜索菜单、命令 ID 和 Core 编号，展开查看所有位置。','Writer 主菜单的 UNO 路径，仅作分类参考。'][i]
@@ -46,6 +50,11 @@ function draw(){
  for(const r of data[mode]){
   const [tab,ids,title,status,note,meta,photos]=r
   if(branch.value&&tab!==branch.value||pics.checked&&!photos.some(p=>p[3]))continue
+  if(filter.value){
+    if(mode===0 && !status.endsWith(filter.value))continue
+    if(mode===1 && !status.includes(filter.value) && title!==filter.value)continue
+    if(mode===2 && (filter.value==='无标识'?title!=='无标识':(filter.value==='已关联 Core')!==Boolean(ids)))continue
+  }
   const text=r.slice(0,6).join(' ').toLowerCase()
   if(!words.every(w=>text.includes(w)))continue
   if(!groups.has(tab))groups.set(tab,[])
@@ -92,7 +101,7 @@ function draw(){
  }
 }
 ;['Core','Word 网页版','Word 桌面版','Writer'].forEach((name,i)=>add($('nav'),'button',name).onclick=()=>{history.replaceState(null,'',location.href.split('#')[0]);choose(i)})
-query.oninput=branch.onchange=pics.onchange=draw
+query.oninput=branch.onchange=filter.onchange=pics.onchange=draw
 $('#fold').onclick=()=>{const open=$('#fold').textContent==='全部展开';document.querySelectorAll('details').forEach(d=>d.open=open);$('#fold').textContent=open?'全部折叠':'全部展开'}
 onhashchange=()=>choose(0,location.hash.slice(1))
 choose(0,location.hash.slice(1))

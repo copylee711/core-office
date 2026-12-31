@@ -18,6 +18,10 @@ try{
   await page.goto(pathToFileURL(resolve(folder,'explorer.html')).href)
   assert.equal(await page.locator('article').count(),count)
   const query=page.getByRole('searchbox')
+  const filter=page.locator('#filter')
+  await filter.selectOption({label:'待核'})
+  assert.ok(await page.locator('article').count()<count)
+  await filter.selectOption({index:0})
   await query.fill('N08')
   assert.equal(await page.locator('article').count(),1)
   if(folder===base&&await page.locator('img').count()){
