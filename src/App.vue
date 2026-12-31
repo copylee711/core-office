@@ -108,9 +108,12 @@ import Review from './Review.vue'
 import Word from './Word.vue'
 import { word } from './word'
 import Ribbon from './Ribbon.vue'
+import ExcelTools from './ExcelTools.vue'
+import PptTools, { type SlideMaster, type SlideTableShape } from './PptTools.vue'
 import ContextMenu, { type MenuItem } from './ContextMenu.vue'
 import PageSetupDialog from './PageSetupDialog.vue'
 import {
+  cellInRange,
   evaluateCell,
   expandRange,
   formatCellValue,
@@ -118,7 +121,11 @@ import {
   shiftFormula,
   sheetKey,
   stripSheet,
+  validateCellInput,
   FORMULA_CATALOG,
+  type ChartDef,
+  type DefinedNames,
+  type DvRule,
   type SheetMeta,
 } from './formula'
 
@@ -137,6 +144,7 @@ type SlideShape = {
     | 'minus'
     | 'textbox'
     | 'image'
+    | 'table'
   x: number
   y: number
   w: number
@@ -146,6 +154,8 @@ type SlideShape = {
   fontSize?: number
   text: string
   img?: string
+  rows?: string[][]
+  headerRow?: boolean
   rot?: number
   locked?: boolean
   groupId?: string
@@ -220,8 +230,9 @@ let dragShape: {
   origY: number
   origW: number
   origH: number
+  members?: Array<{ id: string; origX: number; origY: number; w: number; h: number }>
 } | null = null
-const liveShapeGeom = ref<{ id: string; x: number; y: number; w: number; h: number } | null>(null)
+const liveShapeGeoms = ref<Record<string, { x: number; y: number; w: number; h: number }>>({})
 
 const ctxMenu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null)
 
@@ -376,9 +387,24 @@ const deckFooter = computed<{ text: string; showNum: boolean; hideTitle: boolean
 function saveDeckFooter(patch: Partial<{ text: string; showNum: boolean; hideTitle: boolean }>) {
   setValue('footer', JSON.stringify({ ...deckFooter.value, ...patch }))
 }
+const slideMaster = computed<SlideMaster>(() => {
+  const raw = get('master')
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as SlideMaster) : {}
+  } catch {
+    return {}
+  }
+})
+function saveSlideMaster(m: SlideMaster) {
+  if (readonly.value) return
+  const next = Object.keys(m).length ? JSON.stringify(m) : ''
+  if (next !== get('master')) edit('master', next)
+}
 function slideBgStyle(i: number) {
   const bg = slideBg(i)
-  if (!bg) return undefined
+  if (!bg) return slideMaster.value.defaultBg ? { background: slideMaster.value.defaultBg } : undefined
   if (bg.startsWith('#')) return { background: bg }
   const grads: Record<string, string> = {
     grad1: 'linear-gradient(135deg,#1d4e89 0%,#00b2ca 100%)',
@@ -414,7 +440,9 @@ function clearShapeSelection() {
   editingShapeId.value = ''
 }
 function saveShapes(list: SlideShape[]) {
-  setValue('shapes:' + slide.value, list.length ? JSON.stringify(list) : '')
+  const key = 'shapes:' + slide.value
+  const next = list.length ? JSON.stringify(list) : ''
+  if (next !== get(key)) edit(key, next)
 }
 function addShape(kind: string, imgData?: string) {
   if (readonly.value) return
@@ -424,22 +452,51 @@ function addShape(kind: string, imgData?: string) {
     return
   }
   const offset = (list.length % 5) * 26
-  const item: SlideShape = {
-    id: 's' + Math.random().toString(36).slice(2, 8),
-    kind: kind as SlideShape['kind'],
-    x: 130 + offset,
-    y: 130 + offset,
-    w: kind === 'line' ? 220 : kind === 'textbox' ? 260 : kind === 'image' ? 280 : 150,
-    h: kind === 'line' ? 24 : kind === 'textbox' ? 76 : kind === 'image' ? 180 : 96,
-    fill: kind === 'textbox' || kind === 'image' ? '' : '#446995',
-    color: kind === 'textbox' ? '#1f2937' : '#ffffff',
-    fontSize: kind === 'textbox' ? 20 : 16,
-    text: kind === 'callout' ? '批注' : kind === 'textbox' ? '双击编辑文本' : '',
-    ...(imgData ? { img: imgData } : {}),
-  }
+  const item: SlideShape =
+    kind === 'table'
+      ? {
+          id: 's' + Math.random().toString(36).slice(2, 8),
+          kind: 'table',
+          x: 120 + offset,
+          y: 150 + offset,
+          w: 460,
+          h: 160,
+          fill: slideMaster.value.accentColor || '#446995',
+          color: '#1f2937',
+          fontSize: 14,
+          text: '',
+          headerRow: true,
+          rows: [
+            ['标题 1', '标题 2', '标题 3'],
+            ['', '', ''],
+            ['', '', ''],
+          ],
+        }
+      : {
+          id: 's' + Math.random().toString(36).slice(2, 8),
+          kind: kind as SlideShape['kind'],
+          x: 130 + offset,
+          y: 130 + offset,
+          w: kind === 'line' ? 220 : kind === 'textbox' ? 260 : kind === 'image' ? 280 : 150,
+          h: kind === 'line' ? 24 : kind === 'textbox' ? 76 : kind === 'image' ? 180 : 96,
+          fill: kind === 'textbox' || kind === 'image' ? '' : '#446995',
+          color: kind === 'textbox' ? '#1f2937' : '#ffffff',
+          fontSize: kind === 'textbox' ? 20 : 16,
+          text: kind === 'callout' ? '批注' : kind === 'textbox' ? '双击编辑文本' : '',
+          ...(imgData ? { img: imgData } : {}),
+        }
   list.push(item)
   saveShapes(list)
   selectSingleShape(item.id)
+}
+function updateTableCell(id: string, rIdx: number, cIdx: number, raw: string) {
+  if (readonly.value) return
+  const cur = slideShapes.value.find((s) => s.id === id)
+  if (!cur || cur.kind !== 'table' || cur.locked || !cur.rows?.[rIdx]) return
+  const val = raw.slice(0, 200)
+  if (cur.rows[rIdx][cIdx] === val) return
+  const nextRows = cur.rows.map((r, ri) => (ri === rIdx ? r.map((c, ci) => (ci === cIdx ? val : c)) : r))
+  updateShape(id, { rows: nextRows })
 }
 function uploadPptImage(el: HTMLInputElement) {
   const file = el.files?.[0]
@@ -502,12 +559,14 @@ function duplicateSelectedShapes() {
       error.value = '单页最多支持 20 个对象'
       break
     }
+    const { groupId: _dropGroup, ...baseShape } = s
     const copy: SlideShape = {
-      ...s,
+      ...baseShape,
       id: 's' + Math.random().toString(36).slice(2, 8),
       x: Math.min(920, Math.round(s.x + 24)),
       y: Math.min(500, Math.round(s.y + 24)),
       locked: false,
+      ...(s.rows ? { rows: s.rows.map((r) => [...r]) } : {}),
     }
     list.push(copy)
     clones.push(copy)
@@ -516,6 +575,30 @@ function duplicateSelectedShapes() {
   saveShapes(list)
   selectedShapeIds.value = clones.map((c) => c.id)
   selectedShapeId.value = clones[clones.length - 1].id
+}
+function groupSelectedShapes() {
+  if (readonly.value) return
+  const unlocked = selectedShapes.value.filter((s) => !s.locked)
+  if (unlocked.length < 2) {
+    error.value = '请先按住 Shift 选中至少 2 个未锁定对象后再组合'
+    return
+  }
+  const gid = 'g' + Math.random().toString(36).slice(2, 8)
+  const ids = new Set(unlocked.map((s) => s.id))
+  saveShapes(slideShapes.value.map((s) => (ids.has(s.id) ? { ...s, groupId: gid } : s)))
+  selectedShapeIds.value = unlocked.map((s) => s.id)
+  selectedShapeId.value = unlocked[unlocked.length - 1].id
+}
+function ungroupSelectedShapes() {
+  if (readonly.value) return
+  const gids = new Set(selectedShapes.value.map((s) => s.groupId).filter((g): g is string => Boolean(g)))
+  if (!gids.size) return
+  const next = slideShapes.value.map((s) => {
+    if (!s.groupId || !gids.has(s.groupId) || s.locked) return s
+    const { groupId: _drop, ...rest } = s
+    return rest
+  })
+  saveShapes(next)
 }
 function toggleLockSelectedShapes() {
   if (readonly.value || !selectedShapes.value.length) return
@@ -614,8 +697,18 @@ function startShapeDrag(e: PointerEvent, s: SlideShape, mode: 'move' | 'resize' 
     }
     return
   }
-  selectSingleShape(s.id)
+  if (mode === 'move' && s.groupId) {
+    const grp = slideShapes.value.filter((x) => x.groupId === s.groupId)
+    selectedShapeIds.value = grp.map((x) => x.id)
+    selectedShapeId.value = s.id
+  } else {
+    selectSingleShape(s.id)
+  }
   if (readonly.value || s.locked) return
+  const moving =
+    mode === 'move' && s.groupId
+      ? slideShapes.value.filter((x) => x.groupId === s.groupId && !x.locked)
+      : [s]
   dragShape = {
     id: s.id,
     mode,
@@ -625,8 +718,11 @@ function startShapeDrag(e: PointerEvent, s: SlideShape, mode: 'move' | 'resize' 
     origY: s.y,
     origW: s.w,
     origH: s.h,
+    members: moving.map((m) => ({ id: m.id, origX: m.x, origY: m.y, w: m.w, h: m.h })),
   }
-  liveShapeGeom.value = { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h }
+  const initGeoms: Record<string, { x: number; y: number; w: number; h: number }> = {}
+  for (const m of moving) initGeoms[m.id] = { x: m.x, y: m.y, w: m.w, h: m.h }
+  liveShapeGeoms.value = initGeoms
 }
 function moveShapeDrag(e: PointerEvent) {
   if (!dragShape) return
@@ -634,31 +730,52 @@ function moveShapeDrag(e: PointerEvent) {
   const dx = (e.clientX - dragShape.startX) / sc
   const dy = (e.clientY - dragShape.startY) / sc
   if (dragShape.mode === 'move') {
-    liveShapeGeom.value = {
-      id: dragShape.id,
-      x: Math.max(0, Math.min(920, Math.round(dragShape.origX + dx))),
-      y: Math.max(0, Math.min(500, Math.round(dragShape.origY + dy))),
-      w: dragShape.origW,
-      h: dragShape.origH,
+    const next: Record<string, { x: number; y: number; w: number; h: number }> = {}
+    for (const m of dragShape.members || []) {
+      next[m.id] = {
+        x: Math.max(0, Math.min(920, Math.round(m.origX + dx))),
+        y: Math.max(0, Math.min(500, Math.round(m.origY + dy))),
+        w: m.w,
+        h: m.h,
+      }
     }
+    liveShapeGeoms.value = next
   } else {
-    liveShapeGeom.value = {
-      id: dragShape.id,
-      x: dragShape.origX,
-      y: dragShape.origY,
-      w: Math.max(40, Math.min(900, Math.round(dragShape.origW + dx))),
-      h: Math.max(24, Math.min(500, Math.round(dragShape.origH + dy))),
+    liveShapeGeoms.value = {
+      [dragShape.id]: {
+        x: dragShape.origX,
+        y: dragShape.origY,
+        w: Math.max(40, Math.min(900, Math.round(dragShape.origW + dx))),
+        h: Math.max(24, Math.min(500, Math.round(dragShape.origH + dy))),
+      },
     }
   }
 }
 function endShapeDrag() {
-  if (!dragShape || !liveShapeGeom.value) return
-  const g = liveShapeGeom.value
+  if (!dragShape) return
+  const geoms = liveShapeGeoms.value
   const orig = dragShape
   dragShape = null
-  liveShapeGeom.value = null
-  if (g.x !== orig.origX || g.y !== orig.origY || g.w !== orig.origW || g.h !== orig.origH) {
-    updateShape(g.id, { x: g.x, y: g.y, w: g.w, h: g.h })
+  liveShapeGeoms.value = {}
+  if (orig.mode === 'move' && orig.members && orig.members.length > 1) {
+    let changed = false
+    for (const m of orig.members) {
+      const g = geoms[m.id]
+      if (g && (g.x !== m.origX || g.y !== m.origY)) changed = true
+    }
+    if (changed) {
+      saveShapes(
+        slideShapes.value.map((s) => {
+          const g = geoms[s.id]
+          return g ? { ...s, x: g.x, y: g.y } : s
+        }),
+      )
+    }
+    return
+  }
+  const g = geoms[orig.id]
+  if (g && (g.x !== orig.origX || g.y !== orig.origY || g.w !== orig.origW || g.h !== orig.origH)) {
+    updateShape(orig.id, { x: g.x, y: g.y, w: g.w, h: g.h })
   }
 }
 const showFormulas = ref(false),
@@ -690,7 +807,7 @@ watch(
 watch(width, updateTabIndicator)
 
 function shapeBox(s: SlideShape) {
-  const g = liveShapeGeom.value?.id === s.id ? liveShapeGeom.value : s
+  const g = liveShapeGeoms.value[s.id] || s
   return {
     left: g.x + 'px',
     top: g.y + 'px',
@@ -1003,7 +1120,7 @@ const sheetStats = computed(() => {
   const nums: number[] = []
   let nonEmpty = 0
   for (const c of selectedCells.value) {
-    const v = evaluateCell(c, get, sheetList.value)
+    const v = evaluateCell(c, get, sheetList.value, definedNames.value)
     if (v !== '') nonEmpty++
     const n = Number(v)
     if (v !== '' && Number.isFinite(n)) nums.push(n)
@@ -1017,6 +1134,65 @@ const sheetStats = computed(() => {
   }
 })
 
+const dvRules = computed<DvRule[]>(() => {
+  const raw = get('dv')
+  if (!raw) return []
+  try {
+    const list = JSON.parse(raw)
+    return Array.isArray(list) ? (list as DvRule[]) : []
+  } catch {
+    return []
+  }
+})
+const sheetCharts = computed<ChartDef[]>(() => {
+  const raw = get('charts')
+  if (!raw) return []
+  try {
+    const list = JSON.parse(raw)
+    return Array.isArray(list) ? (list as ChartDef[]) : []
+  } catch {
+    return []
+  }
+})
+const definedNames = computed<DefinedNames>(() => {
+  const raw = get('names')
+  if (!raw) return {}
+  try {
+    const obj = JSON.parse(raw)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? (obj as DefinedNames) : {}
+  } catch {
+    return {}
+  }
+})
+const activeSelectedDv = computed(() =>
+  sheet.value
+    ? dvRules.value.find((r) => r.sheet === activeSheet.value && cellInRange(selectedBare.value, r.range))
+    : undefined,
+)
+function dvRuleForKey(key: string): DvRule | undefined {
+  if (!sheet.value || !dvRules.value.length) return undefined
+  const sh = key.includes('!') ? key.split('!', 2)[0] : 's1'
+  const bare = stripSheet(key)
+  return dvRules.value.find((r) => r.sheet === sh && cellInRange(bare, r.range))
+}
+function editCell(key: string, val: string, inputEl?: HTMLInputElement | null): boolean {
+  const rule = dvRuleForKey(key)
+  if (rule && val !== '' && !val.startsWith('=')) {
+    const res = validateCellInput(val, rule)
+    if (!res.ok) {
+      error.value = res.message || '输入不符合数据验证规则'
+      if (inputEl) inputEl.value = get(key)
+      return false
+    }
+  }
+  edit(key, val)
+  return true
+}
+function typeCell(e: Event, key: string) {
+  if ((e as InputEvent).isComposing) return
+  editCell(key, field(e), e.target as HTMLInputElement)
+}
+
 const chartSeries = computed(() => {
   if (!sheet.value) return []
   const out: { label: string; value: number }[] = []
@@ -1026,13 +1202,13 @@ const chartSeries = computed(() => {
   if (cols.length >= 2 && rows.length >= 2) {
     for (const r of rows) {
       const label = display(sk(columns[cols[0]] + r)) || `第${r}行`
-      const val = Number(evaluateCell(sk(columns[cols[1]] + r), get, sheetList.value))
+      const val = Number(evaluateCell(sk(columns[cols[1]] + r), get, sheetList.value, definedNames.value))
       if (Number.isFinite(val)) out.push({ label, value: val })
     }
   } else {
     for (let r = 1; r <= 20; r++) {
-      const rawA = evaluateCell(sk('A' + r), get, sheetList.value)
-      const rawB = evaluateCell(sk('B' + r), get, sheetList.value)
+      const rawA = evaluateCell(sk('A' + r), get, sheetList.value, definedNames.value)
+      const rawB = evaluateCell(sk('B' + r), get, sheetList.value, definedNames.value)
       const numB = Number(rawB)
       const numA = Number(rawA)
       if (rawB !== '' && Number.isFinite(numB)) out.push({ label: rawA || `行${r}`, value: numB })
@@ -1156,10 +1332,14 @@ const matches = computed(() => {
       add('冻结首行', () => action('freezeTopRow'))
       add('冻结首列', () => action('freezeFirstCol'))
       add('取消冻结窗格', () => action('unfreeze'))
+      add('数据验证', () => (panel.value = '数据验证'))
+      add('名称管理器与公式求值', () => (panel.value = '名称与求值'))
+      add('持久化图表', () => (panel.value = '选区图表'))
     }
     if (ppt.value) {
       if (!readonly.value) add('导入 PPTX', () => action('导入PPTX'))
       add('导出 PPTX', () => action('导出PPTX'))
+      add('幻灯片母版', () => (panel.value = '幻灯片母版'))
     }
   }
   if (fmt.value === 'docx') {
@@ -1251,6 +1431,7 @@ const pptState = computed(() => ({
   slideSorter: slideSorter.value,
   selectedShapeCount: selectedShapes.value.length,
   selectedLocked: selectedShapes.value.length > 0 && selectedShapes.value.every((s) => Boolean(s.locked)),
+  selectedHasGroup: selectedShapes.value.some((s) => Boolean(s.groupId)),
 }))
 
 const cfRules = computed<CfRule[]>(() => {
@@ -1273,7 +1454,7 @@ const cfColStats = computed(() => {
     const freq = new Map<string, number>()
     let hi = 0
     for (let r = 1; r <= 100; r++) {
-      const v = evaluateCell(sk(col + r), get, sheetList.value).trim()
+      const v = evaluateCell(sk(col + r), get, sheetList.value, definedNames.value).trim()
       if (!v) continue
       freq.set(v, (freq.get(v) || 0) + 1)
       const n = Number(v)
@@ -1308,7 +1489,7 @@ function cfOverlay(key: string): { backgroundColor?: string; backgroundImage?: s
   const col = bare[0]
   const rules = activeSheetCf.value.filter((r) => r.col === col)
   if (!rules.length) return {}
-  const raw = evaluateCell(key, get, sheetList.value).trim()
+  const raw = evaluateCell(key, get, sheetList.value, definedNames.value).trim()
   if (!raw) return {}
   const num = Number(raw)
   let bg: string | undefined
@@ -1334,13 +1515,25 @@ const footerText = computed(() =>
 function style(key: string) {
   const p = (s: string) => get(key + '@' + s)
   const cf = sheet.value ? cfOverlay(key) : {}
+  const isPptTitle = ppt.value && key.startsWith('title:')
+  const isPptBody = ppt.value && (key.startsWith('subtitle:') || key.startsWith('extra:'))
+  const masterFont = isPptTitle
+    ? slideMaster.value.titleFont
+    : isPptBody
+      ? slideMaster.value.bodyFont
+      : undefined
+  const masterColor = isPptTitle
+    ? slideMaster.value.titleColor
+    : isPptBody
+      ? slideMaster.value.bodyColor
+      : undefined
   return {
     fontWeight: p('bold') ? 'bold' : 'normal',
     fontStyle: p('italic') ? 'italic' : 'normal',
     textDecoration: [p('underline') ? 'underline' : '', p('strike') ? 'line-through' : ''].join(' '),
-    fontFamily: p('font') || undefined,
+    fontFamily: p('font') || masterFont || undefined,
     fontSize: p('size') ? p('size') + 'pt' : undefined,
-    color: p('color') || undefined,
+    color: p('color') || masterColor || undefined,
     backgroundColor: p('fill') || cf.backgroundColor || undefined,
     backgroundImage: cf.backgroundImage || undefined,
     textAlign: (p('align') || undefined) as 'left' | undefined,
@@ -1470,7 +1663,7 @@ async function copyCells() {
   const lines: string[] = []
   for (let r = r1; r <= r2; r++) {
     const row: string[] = []
-    for (let c = c1; c <= c2; c++) row.push(evaluateCell(sk(columns[c] + r), get, sheetList.value))
+    for (let c = c1; c <= c2; c++) row.push(evaluateCell(sk(columns[c] + r), get, sheetList.value, definedNames.value))
     lines.push(row.join('\t'))
   }
   try {
@@ -1513,7 +1706,7 @@ function openCell() {
 function display(key: string) {
   const raw = get(key)
   if (showFormulas.value && raw.startsWith('=')) return raw
-  const val = evaluateCell(key, get, sheetList.value)
+  const val = evaluateCell(key, get, sheetList.value, definedNames.value)
   return formatCellValue(val, get(key + '@numfmt'))
 }
 function insertSheetFormula(fn: string) {
@@ -1656,7 +1849,7 @@ function removeDuplicates() {
   const seen = new Set<string>()
   const kept: string[][] = []
   for (const r of populatedRows) {
-    const kVal = evaluateCell(sk(keyCol + r), get, sheetList.value).trim()
+    const kVal = evaluateCell(sk(keyCol + r), get, sheetList.value, definedNames.value).trim()
     if (kVal !== '' && seen.has(kVal)) continue
     if (kVal !== '') seen.add(kVal)
     kept.push(cols.map((c) => get(sk(columns[c] + r))))
@@ -1880,7 +2073,7 @@ function openSlideMenu(e: MouseEvent, shape?: SlideShape) {
         {
           label: '编辑文字',
           icon: Pencil,
-          disabled: ro || shape.kind === 'image',
+          disabled: ro || shape.kind === 'image' || shape.kind === 'table',
           run: () => (editingShapeId.value = shape.id),
         },
         { label: '复制对象', icon: CopyPlus, disabled: ro, run: duplicateSelectedShapes },
@@ -1889,6 +2082,12 @@ function openSlideMenu(e: MouseEvent, shape?: SlideShape) {
           icon: Lock,
           disabled: ro,
           run: toggleLockSelectedShapes,
+        },
+        { label: '组合对象', disabled: ro || multiCount < 2, run: groupSelectedShapes },
+        {
+          label: '取消组合',
+          disabled: ro || !selectedShapes.value.some((s) => Boolean(s.groupId)),
+          run: ungroupSelectedShapes,
         },
         { label: '图形属性…', icon: SlidersHorizontal, run: () => (panel.value = '形状属性') },
         { divider: true },
@@ -2152,6 +2351,14 @@ async function action(k: string, arg = '') {
   }
   if (k === 'toggleLockShape' && ppt.value) {
     toggleLockSelectedShapes()
+    return
+  }
+  if (k === 'groupShapes' && ppt.value) {
+    groupSelectedShapes()
+    return
+  }
+  if (k === 'ungroupShapes' && ppt.value) {
+    ungroupSelectedShapes()
     return
   }
   if (k === 'tableStyle' && sheet.value) return applyTableStyle()
@@ -2548,6 +2755,10 @@ const results = computed(() =>
       k !== 'theme' &&
       k !== 'sheets' &&
       k !== 'cf' &&
+      k !== 'dv' &&
+      k !== 'charts' &&
+      k !== 'names' &&
+      k !== 'master' &&
       k !== 'slideOrder' &&
       k !== 'footer' &&
       !k.startsWith('layout:') &&
@@ -3178,10 +3389,19 @@ const rightRailButtons = computed(() =>
             aria-label="公式栏"
             :readonly="readonly"
             :value="get(selected)"
-            @input="type($event, selected)"
-            @compositionend="edit(selected, field($event))"
-            @keydown.enter="($event as KeyboardEvent).isComposing || move(0, 1)"
-          /><ChevronDown />
+            @input="typeCell($event, selected)"
+            @compositionend="editCell(selected, field($event), $event.target as HTMLInputElement)"
+            @keydown.enter="($event as KeyboardEvent).isComposing || (flush(selected), move(0, 1))"
+          /><select
+            v-if="activeSelectedDv?.kind === 'list' && !readonly"
+            aria-label="数据验证下拉"
+            class="dv-select"
+            :value="get(selected)"
+            @change="setValue(selected, ($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">选择…</option>
+            <option v-for="o in activeSelectedDv.options" :key="o" :value="o">{{ o }}</option>
+          </select><ChevronDown />
         </div>
         <div v-if="fxOpen" class="fx-pop">
           <button
@@ -3301,8 +3521,8 @@ const rightRailButtons = computed(() =>
                     <input
                       v-if="editingCell === sk(c + r) && !readonly"
                       :value="get(sk(c + r))"
-                      @input="type($event, sk(c + r))"
-                      @compositionend="edit(sk(c + r), field($event))"
+                      @input="typeCell($event, sk(c + r))"
+                      @compositionend="editCell(sk(c + r), field($event), $event.target as HTMLInputElement)"
                       @blur="flush(sk(c + r))"
                     /><span v-else>{{ display(sk(c + r)) }}</span>
                     <i
@@ -3471,6 +3691,7 @@ const rightRailButtons = computed(() =>
                   'shape-' + s.kind,
                 ]"
                 :data-shape-id="s.id"
+                :data-group-id="s.groupId || ''"
                 :data-x="s.x"
                 :data-y="s.y"
                 :data-w="s.w"
@@ -3478,10 +3699,44 @@ const rightRailButtons = computed(() =>
                 :data-locked="s.locked ? '1' : '0'"
                 :style="shapeBox(s)"
                 @pointerdown.stop="startShapeDrag($event, s, 'move')"
-                @dblclick.stop="!readonly && !s.locked && s.kind !== 'image' && (editingShapeId = s.id)"
+                @dblclick.stop="!readonly && !s.locked && s.kind !== 'image' && s.kind !== 'table' && (editingShapeId = s.id)"
                 @contextmenu.prevent.stop="openSlideMenu($event, s)"
               >
                 <img v-if="s.kind === 'image' && s.img" :src="s.img" alt="幻灯片图片" draggable="false" />
+                <table
+                  v-else-if="s.kind === 'table'"
+                  class="ppt-table"
+                  :style="{ fontSize: (s.fontSize || 14) + 'px' }"
+                >
+                  <tbody>
+                    <tr
+                      v-for="(row, rIdx) in s.rows || []"
+                      :key="rIdx"
+                      :class="{ 'ppt-table-header': rIdx === 0 && s.headerRow !== false }"
+                    >
+                      <td
+                        v-for="(cell, cIdx) in row"
+                        :key="cIdx"
+                        :style="
+                          rIdx === 0 && s.headerRow !== false
+                            ? { background: s.fill || '#446995', color: '#ffffff' }
+                            : { color: s.color || '#1f2937' }
+                        "
+                      >
+                        <input
+                          class="ppt-table-cell"
+                          :aria-label="`表格第 ${rIdx + 1} 行第 ${cIdx + 1} 列`"
+                          :readonly="readonly || presenting || Boolean(s.locked)"
+                          :value="cell"
+                          @pointerdown.stop="selectSingleShape(s.id)"
+                          @dblclick.stop
+                          @change="updateTableCell(s.id, rIdx, cIdx, ($event.target as HTMLInputElement).value)"
+                          @blur="updateTableCell(s.id, rIdx, cIdx, ($event.target as HTMLInputElement).value)"
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
                 <div
                   v-else-if="s.kind === 'textbox'"
                   class="free-textbox"
@@ -3588,6 +3843,13 @@ const rightRailButtons = computed(() =>
                   title="拖动调整大小"
                   @pointerdown.stop="startShapeDrag($event, s, 'resize')"
                 ></span>
+              </div>
+              <div
+                v-if="slideMaster.logoText"
+                class="slide-master-logo"
+                :style="{ color: slideMaster.accentColor || undefined }"
+              >
+                {{ slideMaster.logoText }}
               </div>
               <div
                 v-if="
@@ -4001,55 +4263,39 @@ const rightRailButtons = computed(() =>
             <button :disabled="readonly" @click="removeCfRule(r.id)">删除</button>
           </div>
         </section>
-        <section v-else-if="panel === '选区图表'" class="prop-panel">
-          <div class="prop-btns">
-            <button :class="{ active: chartType === 'bar' }" @click="chartType = 'bar'">柱状图</button>
-            <button :class="{ active: chartType === 'line' }" @click="chartType = 'line'">折线图</button>
-          </div>
-          <svg v-if="chartSeries.length" class="mini-chart" viewBox="0 0 280 180">
-            <line x1="26" y1="150" x2="270" y2="150" stroke="#999" />
-            <template v-if="chartType === 'bar'">
-              <g v-for="(d, i) in chartSeries" :key="i">
-                <rect
-                  :x="32 + i * (230 / chartSeries.length)"
-                  :y="150 - Math.max(4, (Math.abs(d.value) / chartMax) * 120)"
-                  :width="Math.max(10, 180 / chartSeries.length)"
-                  :height="Math.max(4, (Math.abs(d.value) / chartMax) * 120)"
-                  fill="#3a8056"
-                  rx="2"
-                />
-                <text :x="32 + i * (230 / chartSeries.length) + 8" y="166" font-size="9" fill="#555">
-                  {{ d.label.slice(0, 4) }}
-                </text>
-              </g>
-            </template>
-            <template v-else>
-              <polyline
-                fill="none"
-                stroke="#3a8056"
-                stroke-width="2.5"
-                :points="
-                  chartSeries
-                    .map(
-                      (d, i) =>
-                        `${38 + i * (220 / Math.max(1, chartSeries.length - 1))},${148 - (Math.abs(d.value) / chartMax) * 120}`,
-                    )
-                    .join(' ')
-                "
-              />
-              <circle
-                v-for="(d, i) in chartSeries"
-                :key="i"
-                :cx="38 + i * (220 / Math.max(1, chartSeries.length - 1))"
-                :cy="148 - (Math.abs(d.value) / chartMax) * 120"
-                r="3.5"
-                fill="#3a8056"
-              />
-            </template>
-          </svg>
-          <p v-else>在表格中输入数值（或框选两列标签+数值）后即可自动生成实时图表。</p>
+        <section
+          v-else-if="sheet && ['选区图表', '数据验证', '名称与求值'].includes(panel)"
+          class="prop-panel"
+        >
+          <ExcelTools
+            :mode="panel === '数据验证' ? 'dv' : panel === '名称与求值' ? 'names' : 'charts'"
+            :readonly="readonly"
+            :active-sheet="activeSheet"
+            :selected-bare="selectedBare"
+            :selected-range="selectionLabel"
+            :sheets="sheetList"
+            :get="get"
+            :dv-rules="dvRules"
+            :charts="sheetCharts"
+            :defined-names="definedNames"
+            :active-formula="get(selected)"
+            @save-dv="(r) => setValue('dv', r.length ? JSON.stringify(r) : '')"
+            @save-charts="(c) => setValue('charts', c.length ? JSON.stringify(c) : '')"
+            @save-names="(n) => setValue('names', Object.keys(n).length ? JSON.stringify(n) : '')"
+            @close="panel = ''"
+          />
         </section>
         <!-- PowerPoint Property Panels -->
+        <section v-else-if="panel === '幻灯片母版'" class="prop-panel">
+          <PptTools
+            mode="master"
+            :readonly="readonly"
+            :master="slideMaster"
+            @update:master="saveSlideMaster"
+            @reset:master="saveSlideMaster({})"
+            @close="panel = ''"
+          />
+        </section>
         <section v-else-if="panel === '幻灯片属性'" class="prop-panel">
           <label
             >主题配色
@@ -4172,11 +4418,19 @@ const rightRailButtons = computed(() =>
             <button :disabled="readonly" @click="addShape('rect')">+ 矩形</button>
             <button :disabled="readonly" @click="addShape('circle')">+ 圆形</button>
             <button :disabled="readonly" @click="addShape('arrow')">+ 箭头</button>
+            <button :disabled="readonly" @click="addShape('table')">+ 表格</button>
             <button :disabled="readonly" @click="pptImageInput?.click()">+ 图片</button>
           </div>
           <template v-if="selectedShape">
             <hr />
-            <label v-if="selectedShape.kind !== 'image'"
+            <PptTools
+              v-if="selectedShape.kind === 'table'"
+              mode="table"
+              :readonly="readonly"
+              :table-shape="selectedShape as SlideTableShape"
+              @update:table="(patch) => updateShape(selectedShape!.id, patch)"
+            />
+            <label v-if="selectedShape.kind !== 'image' && selectedShape.kind !== 'table'"
               >对象文字
               <input
                 :disabled="readonly"
@@ -4184,7 +4438,7 @@ const rightRailButtons = computed(() =>
                 @change="updateShape(selectedShape.id, { text: ($event.target as HTMLInputElement).value })"
               />
             </label>
-            <label v-if="selectedShape.kind !== 'image'"
+            <label v-if="selectedShape.kind !== 'image' && selectedShape.kind !== 'table'"
               >填充颜色
               <input
                 type="color"
@@ -4193,6 +4447,10 @@ const rightRailButtons = computed(() =>
                 @input="updateShape(selectedShape.id, { fill: ($event.target as HTMLInputElement).value })"
               />
             </label>
+            <div class="prop-btns">
+              <button :disabled="readonly || selectedShapes.length < 2" @click="groupSelectedShapes()">组合对象</button>
+              <button :disabled="readonly || !pptState.selectedHasGroup" @click="ungroupSelectedShapes()">取消组合</button>
+            </div>
             <div class="prop-btns">
               <button :disabled="readonly" @click="arrangeShapes('alignLeft')">左对齐</button>
               <button :disabled="readonly" @click="arrangeShapes('alignCenter')">水平居中</button>

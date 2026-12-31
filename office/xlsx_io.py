@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import re
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
@@ -13,8 +14,15 @@ NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 NS_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 NS_CT = "http://schemas.openxmlformats.org/package/2006/content-types"
+NS_CUSTOM_PROPS = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
+NS_VT = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+FMTID_USER_DEFINED = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
 
 COLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_RANGE_RE = re.compile(r"^[A-Z]{1,3}[1-9]\d{0,5}(?::[A-Z]{1,3}[1-9]\d{0,5})?$")
+_NAME_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,31}$")
+_ID_RE = re.compile(r"^[\w-]{1,32}$")
+_SHEET_ID_RE = re.compile(r"^s[1-9]\d?$")
 
 NUMFMT_TO_CODE = {
     "general": (0, "General"),
@@ -57,6 +65,159 @@ def _parse_cell_ref(ref: str) -> tuple[int, int] | None:
 
 def _sheet_prefix(sid: str) -> str:
     return "" if sid == "s1" else f"{sid}!"
+
+
+def _parse_num_str(raw: str) -> int | float | None:
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        n = float(s)
+    except ValueError:
+        return None
+    if not math.isfinite(n):
+        return None
+    return int(n) if n.is_integer() and "." not in s else n
+
+
+def _fmt_num(val: float) -> str:
+    if isinstance(val, int) or (isinstance(val, float) and val.is_integer()):
+        return str(int(val))
+    return str(val)
+
+
+def _clean_range_ref(ref: str) -> str:
+    clean = ref.strip().replace("$", "").upper()
+    if "!" in clean:
+        clean = clean.split("!", 1)[1]
+    if not _RANGE_RE.fullmatch(clean):
+        return ""
+    parts = clean.split(":")
+    for part in parts:
+        parsed = _parse_cell_ref(part)
+        if not parsed or parsed[0] >= 26 or parsed[1] > 100:
+            return ""
+    return clean
+
+
+def _parse_dv_json(raw: str) -> list[dict]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict] = []
+    for item in data[:30]:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        if kind not in ("list", "number", "length"):
+            continue
+        sheet = item.get("sheet", "s1")
+        if not isinstance(sheet, str) or not _SHEET_ID_RE.fullmatch(sheet):
+            continue
+        rng = _clean_range_ref(str(item.get("range", "")))
+        if not rng:
+            continue
+        entry: dict = {
+            "id": str(item.get("id") or f"dv{len(out) + 1}")[:32],
+            "sheet": sheet,
+            "range": rng,
+            "kind": kind,
+        }
+        if kind == "list":
+            opts = item.get("options")
+            if not isinstance(opts, list):
+                continue
+            clean_opts = [
+                re.sub(r"[\x00-\x1f\",]", "", str(o)).strip()[:80]
+                for o in opts[:50]
+            ]
+            clean_opts = [o for o in clean_opts if o]
+            if not clean_opts:
+                continue
+            entry["options"] = clean_opts
+        else:
+            mn = item.get("min")
+            mx = item.get("max")
+            if isinstance(mn, (int, float)) and not isinstance(mn, bool):
+                entry["min"] = mn
+            if isinstance(mx, (int, float)) and not isinstance(mx, bool):
+                entry["max"] = mx
+            if "min" not in entry and "max" not in entry:
+                continue
+        prompt = item.get("prompt")
+        if isinstance(prompt, str) and prompt.strip():
+            entry["prompt"] = re.sub(r"[\x00-\x1f]", "", prompt).strip()[:200]
+        out.append(entry)
+    return out
+
+
+def _parse_names_json(raw: str) -> dict[str, str]:
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in data.items():
+        if len(out) >= 40:
+            break
+        if not isinstance(k, str) or not _NAME_KEY_RE.fullmatch(k):
+            continue
+        if not isinstance(v, str):
+            continue
+        ref = re.sub(r"[\x00-\x1f]", "", v).strip().lstrip("=")[:120]
+        if ref:
+            out[k] = ref
+    return out
+
+
+def _parse_charts_json(raw: str) -> list[dict]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict] = []
+    for item in data[:8]:
+        if not isinstance(item, dict):
+            continue
+        ctype = item.get("type")
+        if ctype not in ("bar", "line", "pie"):
+            continue
+        sheet = item.get("sheet", "s1")
+        if not isinstance(sheet, str) or not _SHEET_ID_RE.fullmatch(sheet):
+            continue
+        rng = re.sub(r"[\x00-\x1f]", "", str(item.get("range", ""))).strip()[:60]
+        if not rng:
+            continue
+        cid = str(item.get("id") or f"ch{len(out) + 1}")
+        if not _ID_RE.fullmatch(cid):
+            cid = f"ch{len(out) + 1}"
+        title = re.sub(r"[\x00-\x1f]", "", str(item.get("title", ""))).strip()[:80]
+        entry: dict = {
+            "id": cid,
+            "sheet": sheet,
+            "type": ctype,
+            "title": title,
+            "range": rng,
+        }
+        for geom_key, lo, hi in (("x", 0, 2000), ("y", 0, 2000), ("w", 100, 1200), ("h", 100, 1200)):
+            gv = item.get(geom_key)
+            if isinstance(gv, (int, float)) and not isinstance(gv, bool) and lo <= gv <= hi:
+                entry[geom_key] = gv
+        out.append(entry)
+    return out
 
 
 def _check_xlsx(data: bytes) -> None:
@@ -150,6 +311,10 @@ def write_xlsx(values: dict[str, str]) -> bytes:
             xf_map[xf_key] = len(xfs)
             xfs.append(xf_key)
         return xf_map[xf_key]
+
+    dv_rules = _parse_dv_json(values.get("dv", ""))
+    defined_names = _parse_names_json(values.get("names", ""))
+    charts = _parse_charts_json(values.get("charts", ""))
 
     sheet_xmls: list[bytes] = []
     for sh in sheets:
@@ -249,6 +414,48 @@ def write_xlsx(values: dict[str, str]) -> bytes:
             mc = etree.SubElement(ws, f"{{{NS_MAIN}}}mergeCells", count=str(len(merges)))
             for mref in merges:
                 etree.SubElement(mc, f"{{{NS_MAIN}}}mergeCell", ref=mref)
+
+        # Data validations (X25)
+        sheet_dvs = [r for r in dv_rules if r["sheet"] == sid]
+        if sheet_dvs:
+            dvs_el = etree.SubElement(ws, f"{{{NS_MAIN}}}dataValidations", count=str(len(sheet_dvs)))
+            for rule in sheet_dvs:
+                kind = rule["kind"]
+                dv_type = "list" if kind == "list" else ("decimal" if kind == "number" else "textLength")
+                attrs: dict[str, str] = {
+                    "type": dv_type,
+                    "allowBlank": "1",
+                    "sqref": rule["range"],
+                    "showErrorMessage": "1",
+                }
+                if rule.get("prompt"):
+                    attrs["showInputMessage"] = "1"
+                    attrs["prompt"] = rule["prompt"]
+                if kind == "list":
+                    dv_el = etree.SubElement(dvs_el, f"{{{NS_MAIN}}}dataValidation", **attrs)
+                    f1 = etree.SubElement(dv_el, f"{{{NS_MAIN}}}formula1")
+                    f1.text = '"' + ",".join(rule["options"]) + '"'
+                else:
+                    has_min = "min" in rule
+                    has_max = "max" in rule
+                    if has_min and has_max:
+                        attrs["operator"] = "between"
+                    elif has_min:
+                        attrs["operator"] = "greaterThanOrEqual"
+                    else:
+                        attrs["operator"] = "lessThanOrEqual"
+                    dv_el = etree.SubElement(dvs_el, f"{{{NS_MAIN}}}dataValidation", **attrs)
+                    if has_min and has_max:
+                        f1 = etree.SubElement(dv_el, f"{{{NS_MAIN}}}formula1")
+                        f1.text = _fmt_num(rule["min"])
+                        f2 = etree.SubElement(dv_el, f"{{{NS_MAIN}}}formula2")
+                        f2.text = _fmt_num(rule["max"])
+                    elif has_min:
+                        f1 = etree.SubElement(dv_el, f"{{{NS_MAIN}}}formula1")
+                        f1.text = _fmt_num(rule["min"])
+                    else:
+                        f1 = etree.SubElement(dv_el, f"{{{NS_MAIN}}}formula1")
+                        f1.text = _fmt_num(rule["max"])
 
         sheet_xmls.append(etree.tostring(ws, encoding="UTF-8", xml_declaration=True))
 
@@ -365,6 +572,12 @@ def write_xlsx(values: dict[str, str]) -> bytes:
         Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles",
         Target="styles.xml",
     )
+    if defined_names:
+        dns_el = etree.SubElement(wb, f"{{{NS_MAIN}}}definedNames")
+        for nm, ref in defined_names.items():
+            dn_el = etree.SubElement(dns_el, f"{{{NS_MAIN}}}definedName", name=nm)
+            dn_el.text = ref
+
     root_rels = etree.Element(f"{{{NS_PKG_REL}}}Relationships", nsmap={None: NS_PKG_REL})
     etree.SubElement(
         root_rels,
@@ -373,6 +586,35 @@ def write_xlsx(values: dict[str, str]) -> bytes:
         Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument",
         Target="xl/workbook.xml",
     )
+    custom_props_xml: bytes | None = None
+    if charts:
+        etree.SubElement(
+            root_rels,
+            f"{{{NS_PKG_REL}}}Relationship",
+            Id="rId2",
+            Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties",
+            Target="docProps/custom.xml",
+        )
+        etree.SubElement(
+            ct,
+            f"{{{NS_CT}}}Override",
+            PartName="/docProps/custom.xml",
+            ContentType="application/vnd.openxmlformats-officedocument.custom-properties+xml",
+        )
+        cp_root = etree.Element(
+            f"{{{NS_CUSTOM_PROPS}}}Properties",
+            nsmap={None: NS_CUSTOM_PROPS, "vt": NS_VT},
+        )
+        prop_el = etree.SubElement(
+            cp_root,
+            f"{{{NS_CUSTOM_PROPS}}}property",
+            fmtid=FMTID_USER_DEFINED,
+            pid="2",
+            name="core_office_charts",
+        )
+        vt_el = etree.SubElement(prop_el, f"{{{NS_VT}}}lpwstr")
+        vt_el.text = json.dumps(charts, ensure_ascii=False, separators=(",", ":"))
+        custom_props_xml = etree.tostring(cp_root, encoding="UTF-8", xml_declaration=True)
 
     out = io.BytesIO()
     with ZipFile(out, "w", ZIP_DEFLATED) as zf:
@@ -381,6 +623,8 @@ def write_xlsx(values: dict[str, str]) -> bytes:
         zf.writestr("xl/workbook.xml", etree.tostring(wb, encoding="UTF-8", xml_declaration=True))
         zf.writestr("xl/_rels/workbook.xml.rels", etree.tostring(wb_rels, encoding="UTF-8", xml_declaration=True))
         zf.writestr("xl/styles.xml", etree.tostring(ss, encoding="UTF-8", xml_declaration=True))
+        if custom_props_xml is not None:
+            zf.writestr("docProps/custom.xml", custom_props_xml)
         for idx, xml_bytes in enumerate(sheet_xmls, 1):
             zf.writestr(f"xl/worksheets/sheet{idx}.xml", xml_bytes)
     return out.getvalue()
@@ -466,6 +710,7 @@ def read_xlsx(data: bytes) -> tuple[dict[str, str], list[str]]:
                 rel_map[rel.get("Id", "")] = rel.get("Target", "")
 
         sheet_metas = []
+        dv_rules: list[dict] = []
         raw_sheets = wb_root.findall(f"{{{NS_MAIN}}}sheets/{{{NS_MAIN}}}sheet")
         if len(raw_sheets) > 12:
             warnings.add("超过 12 个工作表，仅导入前 12 个")
@@ -562,6 +807,106 @@ def read_xlsx(data: bytes) -> tuple[dict[str, str], list[str]]:
                 if sc > 1 or sr > 1:
                     values[f"{pref}{COLS[p1[0]]}{p1[1]}@span"] = f"{sc}x{sr}"
 
+            # Data validations (X25)
+            for dv_el in ws.findall(f"{{{NS_MAIN}}}dataValidations/{{{NS_MAIN}}}dataValidation"):
+                if len(dv_rules) >= 30:
+                    break
+                dv_type = dv_el.get("type", "")
+                if dv_type == "list":
+                    kind = "list"
+                elif dv_type in ("decimal", "whole"):
+                    kind = "number"
+                elif dv_type == "textLength":
+                    kind = "length"
+                else:
+                    continue
+                sqref_raw = (dv_el.get("sqref") or "").strip()
+                f1_el = dv_el.find(f"{{{NS_MAIN}}}formula1")
+                f2_el = dv_el.find(f"{{{NS_MAIN}}}formula2")
+                f1_txt = (f1_el.text or "").strip() if f1_el is not None else ""
+                f2_txt = (f2_el.text or "").strip() if f2_el is not None else ""
+                prompt_txt = re.sub(r"[\x00-\x1f]", "", dv_el.get("prompt") or "").strip()[:200]
+                for part in sqref_raw.split():
+                    if len(dv_rules) >= 30:
+                        break
+                    clean_rng = _clean_range_ref(part)
+                    if not clean_rng:
+                        continue
+                    rule: dict = {
+                        "id": f"dv{len(dv_rules) + 1}",
+                        "sheet": sid,
+                        "range": clean_rng,
+                        "kind": kind,
+                    }
+                    if kind == "list":
+                        inner = f1_txt[1:-1] if len(f1_txt) >= 2 and f1_txt[0] == '"' and f1_txt[-1] == '"' else f1_txt
+                        opts = [
+                            re.sub(r"[\x00-\x1f\"]", "", o).strip()[:80]
+                            for o in inner.split(",")
+                        ]
+                        opts = [o for o in opts if o][:50]
+                        if not opts:
+                            continue
+                        rule["options"] = opts
+                    else:
+                        op = dv_el.get("operator") or ("between" if f2_txt else "greaterThanOrEqual")
+                        n1 = _parse_num_str(f1_txt)
+                        n2 = _parse_num_str(f2_txt)
+                        if op == "between":
+                            if n1 is not None:
+                                rule["min"] = n1
+                            if n2 is not None:
+                                rule["max"] = n2
+                        elif op in ("greaterThanOrEqual", "greaterThan"):
+                            if n1 is not None:
+                                rule["min"] = n1
+                        elif op in ("lessThanOrEqual", "lessThan"):
+                            if n1 is not None:
+                                rule["max"] = n1
+                        elif op == "equal" and n1 is not None:
+                            rule["min"] = n1
+                            rule["max"] = n1
+                        if "min" not in rule and "max" not in rule:
+                            continue
+                    if prompt_txt:
+                        rule["prompt"] = prompt_txt
+                    dv_rules.append(rule)
+
         if sheet_metas:
             values["sheets"] = json.dumps(sheet_metas, ensure_ascii=False, separators=(",", ":"))
+        if dv_rules:
+            values["dv"] = json.dumps(dv_rules, ensure_ascii=False, separators=(",", ":"))
+
+        # Defined names (X20)
+        defined_names: dict[str, str] = {}
+        for dn_el in wb_root.findall(f"{{{NS_MAIN}}}definedNames/{{{NS_MAIN}}}definedName"):
+            if len(defined_names) >= 40:
+                break
+            if dn_el.get("hidden") in ("1", "true"):
+                continue
+            nm = (dn_el.get("name") or "").strip()
+            if nm.startswith("_xlnm.") or not _NAME_KEY_RE.fullmatch(nm):
+                continue
+            ref = re.sub(r"[\x00-\x1f]", "", dn_el.text or "").strip().lstrip("=")[:120]
+            if ref:
+                defined_names[nm] = ref
+        if defined_names:
+            values["names"] = json.dumps(defined_names, ensure_ascii=False, separators=(",", ":"))
+
+        # Persisted charts via docProps/custom.xml (X27)
+        if "docProps/custom.xml" in names:
+            try:
+                cp_root = etree.fromstring(zf.read("docProps/custom.xml"), parser)
+                for prop_el in cp_root.findall(f"{{{NS_CUSTOM_PROPS}}}property"):
+                    if prop_el.get("name") == "core_office_charts":
+                        vt_el = prop_el.find(f"{{{NS_VT}}}lpwstr")
+                        if vt_el is not None and vt_el.text:
+                            parsed_charts = _parse_charts_json(vt_el.text)
+                            if parsed_charts:
+                                values["charts"] = json.dumps(
+                                    parsed_charts, ensure_ascii=False, separators=(",", ":")
+                                )
+                        break
+            except etree.XMLSyntaxError:
+                warnings.add("自定义属性 XML 解析失败")
     return values, sorted(warnings)

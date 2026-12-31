@@ -131,6 +131,7 @@ const ribbonProps = defineProps<{
     slideSorter?: boolean
     selectedShapeCount?: number
     selectedLocked?: boolean
+    selectedHasGroup?: boolean
   }
 }>()
 
@@ -1180,6 +1181,13 @@ function stepDecimal(delta: number) {
       >
         <Code2 />显示公式
       </button>
+      <button
+        class="cmd"
+        :class="{ on: panel === '名称与求值' }"
+        @click="panel = panel === '名称与求值' ? '' : '名称与求值'"
+      >
+        <BookMarked />名称与求值
+      </button>
     </template>
     <template v-else-if="tab === '数据' && sheet">
       <button class="cmd" :disabled="!active" @click="emit('action', 'sortAsc')">
@@ -1202,6 +1210,13 @@ function stepDecimal(delta: number) {
       </button>
       <button class="cmd" @click="panel = '单元格属性'">
         <Sparkles />条件格式
+      </button>
+      <button
+        class="cmd"
+        :class="{ on: panel === '数据验证' }"
+        @click="panel = panel === '数据验证' ? '' : '数据验证'"
+      >
+        <SlidersHorizontal />数据验证
       </button>
       <button class="cmd" :disabled="!active" @click="emit('action', 'removeDuplicates')">
         <FilterX />删除重复项
@@ -1338,6 +1353,14 @@ function stepDecimal(delta: number) {
           @click="emit('action', 'toggleSlideSorter')"
         >
           <LayoutGrid />幻灯片浏览
+        </button>
+        <button
+          v-if="ppt"
+          class="cmd"
+          :class="{ on: panel === '幻灯片母版' }"
+          @click="panel = panel === '幻灯片母版' ? '' : '幻灯片母版'"
+        >
+          <Palette />幻灯片母版
         </button>
         <button v-if="ppt" class="cmd" @click="emit('action', '放映')"><Presentation />幻灯片放映</button>
         <button class="cmd" @click="emit('action', 'toggleDark')">
@@ -1488,6 +1511,8 @@ function stepDecimal(delta: number) {
         <Image />图片</button
       ><button v-if="ppt" class="cmd" :disabled="!active" @click="emit('action', 'addShape', 'rect')">
         <RectangleHorizontal />插入形状</button
+      ><button v-if="ppt" class="cmd" :disabled="!active" @click="emit('action', 'addShape', 'table')">
+        <Table2 />插入表格</button
       ><button v-if="sheet" class="cmd" @click="panel = '选区图表'"><Sparkles />插入图表</button
       ><button v-if="sheet" class="cmd" :disabled="!active" @click="emit('action', '求和')">
         <Sigma />求和公式</button
@@ -1740,6 +1765,10 @@ function stepDecimal(delta: number) {
       <button :disabled="!active" @click="(emit('action', 'shapeOrder', 'back'), (menu = ''))">置于底层</button>
       <button :disabled="!active" @click="(emit('action', 'duplicateShape'), (menu = ''))">复制对象</button>
       <button :disabled="!active" @click="(emit('action', 'toggleLockShape'), (menu = ''))">{{ pptState?.selectedLocked ? '解锁对象' : '锁定对象' }}</button>
+      <hr />
+      <div class="pop-title">组合</div>
+      <button :disabled="!active || (pptState?.selectedShapeCount || 0) < 2" @click="(emit('action', 'groupShapes'), (menu = ''))">组合对象</button>
+      <button :disabled="!active || !pptState?.selectedHasGroup" @click="(emit('action', 'ungroupShapes'), (menu = ''))">取消组合</button>
     </div>
     <div v-else-if="menu === 'freezePanes'" class="pop pop-menu" :style="popStyle">
       <div class="pop-title">冻结窗格</div>

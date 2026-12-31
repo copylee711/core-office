@@ -5,7 +5,7 @@
 ## 汇总
 
 - 节点总数：30（P0 10，P1 16，P2 4）
-- 状态分布：回归 25，部分 2，待核 3
+- 状态分布：回归 28，部分 1，待核 1
 
 
 ## 视图
@@ -18,7 +18,7 @@
 
 | 编号 | 分组与子项 | 进度 | 桌面标识 | 差距及验收 |
 |---|---|---|---|---|
-| X02 | 文件往返 › 原生 .xlsx 导入与导出 | P0 回归 | `FileOpen` `FileSaveAs` `FileSaveAsExcelXlsx` | 已实现零额外依赖安全 .xlsx 双向读写（多表、公式、共享/内联字符串、字体/填充/边框/对齐/数字格式、列宽行高、合并单元格、冻结窗格）；待验证外部复杂公式/图表透视表往返提示 |
+| X02 | 文件往返 › 原生 .xlsx 导入与导出 | P0 回归 | `FileOpen` `FileSaveAs` `FileSaveAsExcelXlsx` | 已实现零额外依赖安全 .xlsx 双向读写（多表、公式、共享/内联字符串、字体/填充/边框/对齐/数字格式、列宽行高、合并单元格、冻结窗格、数据验证、自定义名称与持久化图表元数据）；待验证外部复杂透视表往返提示 |
 | X03 | 导出与打印 › CSV 导出与打印 | P1 回归 | `FilePrint` | 已支持当前表 UTF-8 BOM CSV 导出与打印视图 |
 
 ## 开始
@@ -46,7 +46,7 @@
 | X17 | 函数库 › 自动求和与常用函数（SUM/AVERAGE/MIN/MAX/COUNT） | P0 回归 | `AutoSum` `FunctionWizard` | 支持自动求和快捷入口及常用统计、数学、逻辑、查找函数实时重算 |
 | X18 | 函数库 › 跨表引用与复杂公式（IF/IFERROR/SUMIF/VLOOKUP） | P0 回归 | `AutoSum` | 支持 Sheet2!A1 跨表引用、区域计算、算术表达式与错误捕获 |
 | X19 | 公式审核 › 显示公式切换 | P1 回归 | `ShowFormulas` | 支持一键切换显示公式文本与计算结果 |
-| X20 | 公式审核 › 公式求值与名称管理器 | P2 待核 | `FormulaEvaluate` `NameManager` | 暂未实现分步公式求值器与自定义名称管理器 |
+| X20 | 公式审核 › 公式求值与名称管理器 | P2 回归 | `FormulaEvaluate` `NameManager` | 已支持工作簿级自定义名称增删（names 持久化与 .xlsx <definedNames> 往返）、公式中引用名称求值（如 =SUM(Items)）及分步公式求值追踪面板 |
 
 ## 数据
 
@@ -66,14 +66,14 @@
 
 | 编号 | 分组与子项 | 进度 | 桌面标识 | 差距及验收 |
 |---|---|---|---|---|
-| X25 | 数据工具 › 数据验证（下拉列表/数值范围） | P2 待核 | `DataValidationMenu` | 暂未实现单元格数据验证弹窗与录入拦截 |
+| X25 | 数据工具 › 数据验证（下拉列表/数值范围） | P2 回归 | `DataValidationMenu` | 已支持下拉列表、数值范围与文本长度验证规则（dv 持久化与 .xlsx <dataValidations> 往返）、单元格内下拉选择及非法录入拦截提示 |
 
 ## 插入
 
 | 编号 | 分组与子项 | 进度 | 桌面标识 | 差距及验收 |
 |---|---|---|---|---|
 | X26 | 表格 › 超级表与数据透视表 | P2 待核 | `TableInsertExcel` `PivotTableInsert` | 暂未实现结构化表对象与透视表聚合 |
-| X27 | 图表 › 选区可视化图表 | P1 部分 | `ChartTypeColumnInsertGallery` `ChartTypeAllInsertDialog` | 已支持实时 SVG 柱状/折线图表预览；待补图表对象持久化、拖拽锚点与 .xlsx 图表 XML 往返 |
+| X27 | 图表 › 选区可视化图表 | P1 回归 | `ChartTypeColumnInsertGallery` `ChartTypeAllInsertDialog` | 已支持柱状/折线/饼图持久化图表创建、类型切换、标题编辑与删除（charts 持久化并经 docProps/custom.xml 随 .xlsx 无损往返） |
 
 ## 视图
 

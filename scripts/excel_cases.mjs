@@ -89,17 +89,82 @@ export async function checkExcelCases(open, shot, python) {
         const s = document.querySelector('.grid')
         return s?.getAttribute('data-freeze-rows') === '0' && s?.getAttribute('data-freeze-cols') === '0'
       })
-      // Re-freeze at C4 (3,2) and reload to verify persistence
+      // Re-freeze at C4 (3,2)
       await p.locator('#C4').click()
       await p.getByRole('button', { name: /冻结窗格/ }).click()
       await p.locator('.pop').getByText('按当前选区冻结窗格').click()
       await p.getByText('已保存', { exact: true }).waitFor()
+
+      // X20 Name Manager & Formula Evaluator: define Items = Sheet1!B2:B3 -> =SUM(Items) == 200
+      await p.getByText('公式', { exact: true }).click()
+      await p.getByRole('button', { name: '名称与求值' }).click()
+      await p.getByLabel('定义名称').fill('Items')
+      await p.getByLabel('引用范围').fill('Sheet1!B2:B3')
+      await p.getByRole('button', { name: '添加名称' }).click()
+      await p.locator('.et-name-item[data-name="Items"]').waitFor()
+      await setCell('B5', '=SUM(Items)')
+      await p.locator('#B5').getByText('200').waitFor()
+      await viewer.locator('#B5').getByText('200').waitFor()
+      await p.locator('#B5').click()
+      await p.locator('.et-eval-steps').getByText('200').first().waitFor()
+
+      // X25 Data Validation: list dropdown on C2:C3 + number range 1..100 on D2
+      await p.getByText('数据', { exact: true }).click()
+      await p.getByRole('button', { name: '数据验证' }).click()
+      await p.getByLabel('验证范围').fill('C2:C3')
+      await p.getByLabel('验证类型').selectOption('list')
+      await p.getByLabel('下拉选项').fill('待办,进行中,已完成')
+      await p.getByRole('button', { name: '添加验证规则' }).click()
+      await p.locator('.et-item', { hasText: 'C2:C3' }).waitFor()
+
+      await p.getByLabel('验证范围').fill('D2')
+      await p.getByLabel('验证类型').selectOption('number')
+      await p.getByLabel('最小值').fill('1')
+      await p.getByLabel('最大值').fill('100')
+      await p.getByRole('button', { name: '添加验证规则' }).click()
+      await p.locator('.et-item', { hasText: 'D2' }).waitFor()
+
+      // Test invalid number rejected on D2, valid number accepted
+      await p.locator('#D2').click()
+      await p.locator('.formula input').last().fill('999')
+      await p.keyboard.press('Enter')
+      await p.locator('.notice').getByText(/不能大于 100|验证/).waitFor()
+      assert.notEqual((await p.locator('#D2').innerText()).trim(), '999', 'invalid D2 input must be rejected')
+      await setCell('D2', '50')
+      await p.locator('#D2').getByText('50').waitFor()
+
+      // Test list dropdown on C2
+      await p.locator('#C2').click()
+      const dvSelect = p.getByLabel('数据验证下拉')
+      await dvSelect.waitFor()
+      await dvSelect.selectOption('进行中')
+      await p.locator('#C2').getByText('进行中').waitFor()
+
+      // X27 Persisted Sheet Charts: create pie chart on A2:B3
+      await p.getByText('插入', { exact: true }).click()
+      await p.getByRole('button', { name: '插入图表' }).click()
+      await p.getByLabel('图表标题').fill('费用占比')
+      await p.getByLabel('图表类型').selectOption('pie')
+      await p.getByLabel('数据范围').fill('A2:B3')
+      await p.getByRole('button', { name: '创建图表' }).click()
+      await p.locator('.et-chart-card[data-chart-type="pie"]').waitFor()
+      assert.ok((await p.locator('.et-chart-card[data-chart-type="pie"] svg path').count()) >= 2, 'pie slices rendered')
+      await p.getByText('已保存', { exact: true }).waitFor()
+      await shot(p, 'excel-tools-1440')
+
+      // Reload and verify X01 freeze + X20 names + X25 dv + X27 persisted charts all survive reload
       await p.reload()
       await p.getByText('已保存', { exact: true }).waitFor()
       await p.waitForFunction(() => {
         const s = document.querySelector('.grid')
         return s?.getAttribute('data-freeze-rows') === '3' && s?.getAttribute('data-freeze-cols') === '2'
       })
+      await p.locator('#B5').getByText('200').waitFor()
+      await p.locator('#C2').getByText('进行中').waitFor()
+      await p.locator('#D2').getByText('50').waitFor()
+      await p.getByText('插入', { exact: true }).click()
+      await p.getByRole('button', { name: '插入图表' }).click()
+      await p.locator('.et-chart-card[data-chart-type="pie"]').waitFor()
 
       // X02 Native XLSX Export -> verify ZIP/XML -> edit cell -> Re-import XLSX -> verify restored
       await p.getByText('文件', { exact: true }).click()
@@ -114,19 +179,28 @@ export async function checkExcelCases(open, shot, python) {
         resolve(python),
         [
           '-c',
-          `import sys, zipfile
+          `import json, sys, zipfile
 from pathlib import Path
 from office.xlsx_io import read_xlsx
 raw = Path(sys.argv[1]).read_bytes()
 with zipfile.ZipFile(sys.argv[1]) as zf:
     s1 = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    wb = zf.read("xl/workbook.xml").decode("utf-8")
     assert 'state="frozen"' in s1 and 'xSplit="2"' in s1 and 'ySplit="3"' in s1, s1
     assert '<f>SUM(B2:B3)</f>' in s1, s1
+    assert '<dataValidations' in s1 and 'type="list"' in s1 and 'type="decimal"' in s1, s1
+    assert '<definedName name="Items">Sheet1!B2:B3</definedName>' in wb, wb
+    assert "docProps/custom.xml" in zf.namelist(), zf.namelist()
 vals, warns = read_xlsx(raw)
 assert not warns, warns
 assert vals.get("freeze") == "3,2", vals
 assert vals.get("B4") == "=SUM(B2:B3)", vals
+assert vals.get("B5") == "=SUM(Items)", vals
 assert vals.get("s2!B1") == "=Sheet1!B4", vals
+assert json.loads(vals.get("names", "{}")).get("Items") == "Sheet1!B2:B3", vals
+assert len(json.loads(vals.get("dv", "[]"))) >= 2, vals
+charts = json.loads(vals.get("charts", "[]"))
+assert any(c.get("title") == "费用占比" and c.get("type") == "pie" for c in charts), charts
 print("PY_XLSX_OK")`,
           outPath,
         ],
@@ -141,12 +215,13 @@ print("PY_XLSX_OK")`,
       await p.getByText('已保存', { exact: true }).waitFor()
       await p.locator('input[accept=".xlsx"]').setInputFiles(outPath)
       await p.locator('#B4').getByText('200').waitFor()
+      await p.locator('#B5').getByText('200').waitFor()
       await p.waitForFunction(() => {
         const s = document.querySelector('.grid')
         return s?.getAttribute('data-freeze-rows') === '3' && s?.getAttribute('data-freeze-cols') === '2'
       })
       await viewer.locator('#B4').getByText('200').waitFor()
-      console.log('PASS Excel 1440px: X01 freeze panes (C4/top/col/unfreeze/multi-sheet/reload) + X02 native XLSX roundtrip')
+      console.log('PASS Excel 1440px: X01 freeze + X20 names/eval + X25 data validation + X27 persisted charts + X02 native XLSX roundtrip')
     } else {
       // Narrow 390px check: persisted freeze panes visible and no overflow
       await p.waitForFunction(() => {

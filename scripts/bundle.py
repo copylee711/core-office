@@ -45,6 +45,8 @@ names = [
     "src/word.css",
     "src/paginate.ts",
     "src/formula.ts",
+    "src/ExcelTools.vue",
+    "src/PptTools.vue",
     "src/ContextMenu.vue",
     "src/DrawPad.vue",
     "office/word.py",

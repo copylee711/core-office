@@ -110,6 +110,130 @@ class XlsxIoTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_xlsx(buf3.getvalue())
 
+        buf4 = io.BytesIO()
+        with zipfile.ZipFile(buf4, "w") as zf:
+            zf.writestr("xl/workbook.xml", "<workbook/>")
+            zf.writestr(
+                "docProps/custom.xml",
+                '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><Properties/>',
+            )
+        with self.assertRaises(ValueError):
+            read_xlsx(buf4.getvalue())
+
+    def test_xlsx_roundtrip_data_validation_defined_names_and_charts(self) -> None:
+        dv_rules = [
+            {
+                "id": "dv1",
+                "sheet": "s1",
+                "range": "C2:C5",
+                "kind": "list",
+                "options": ["待办", "进行中", "已完成"],
+                "prompt": "请选择状态",
+            },
+            {
+                "id": "dv2",
+                "sheet": "s1",
+                "range": "D2",
+                "kind": "number",
+                "min": 1,
+                "max": 100,
+            },
+            {
+                "id": "dv3",
+                "sheet": "s2",
+                "range": "A2:A10",
+                "kind": "length",
+                "min": 2,
+                "max": 20,
+            },
+        ]
+        defined_names = {
+            "Items": "Sheet1!B2:B3",
+            "TaxRate": "C1",
+            "Total_Budget": "Sheet1!B4",
+        }
+        charts = [
+            {
+                "id": "ch1",
+                "sheet": "s1",
+                "type": "pie",
+                "title": "费用占比",
+                "range": "A2:B3",
+                "x": 20,
+                "y": 40,
+                "w": 320,
+                "h": 220,
+            },
+            {
+                "id": "ch2",
+                "sheet": "s2",
+                "type": "bar",
+                "title": "月度汇总",
+                "range": "A1:B4",
+            },
+        ]
+        values = {
+            "sheets": json.dumps([{"id": "s1", "name": "Sheet1"}, {"id": "s2", "name": "明细"}], ensure_ascii=False),
+            "A2": "设备",
+            "B2": "120",
+            "A3": "耗材",
+            "B3": "80",
+            "B4": "=SUM(Items)",
+            "dv": json.dumps(dv_rules, ensure_ascii=False),
+            "names": json.dumps(defined_names, ensure_ascii=False),
+            "charts": json.dumps(charts, ensure_ascii=False),
+        }
+        raw = write_xlsx(values)
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            znames = set(zf.namelist())
+            self.assertIn("docProps/custom.xml", znames)
+            ct_xml = zf.read("[Content_Types].xml").decode("utf-8")
+            self.assertIn('PartName="/docProps/custom.xml"', ct_xml)
+            self.assertIn("custom-properties+xml", ct_xml)
+            rels_xml = zf.read("_rels/.rels").decode("utf-8")
+            self.assertIn("relationships/custom-properties", rels_xml)
+            self.assertIn('Target="docProps/custom.xml"', rels_xml)
+
+            wb_xml = zf.read("xl/workbook.xml").decode("utf-8")
+            self.assertIn("<definedNames>", wb_xml)
+            self.assertIn('name="Items"', wb_xml)
+            self.assertIn(">Sheet1!B2:B3</definedName>", wb_xml)
+            self.assertIn('name="TaxRate"', wb_xml)
+
+            s1_xml = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+            self.assertIn("<dataValidations", s1_xml)
+            self.assertIn('type="list"', s1_xml)
+            self.assertIn('allowBlank="1"', s1_xml)
+            self.assertIn('sqref="C2:C5"', s1_xml)
+            self.assertIn('"待办,进行中,已完成"', s1_xml)
+            self.assertIn('type="decimal"', s1_xml)
+            self.assertIn('sqref="D2"', s1_xml)
+            self.assertIn("<formula1>1</formula1>", s1_xml)
+            self.assertIn("<formula2>100</formula2>", s1_xml)
+
+            s2_xml = zf.read("xl/worksheets/sheet2.xml").decode("utf-8")
+            self.assertIn('type="textLength"', s2_xml)
+            self.assertIn('sqref="A2:A10"', s2_xml)
+
+        parsed, warnings = read_xlsx(raw)
+        self.assertEqual(warnings, [])
+        self.assertEqual(json.loads(parsed["names"]), defined_names)
+        self.assertEqual(json.loads(parsed["charts"]), charts)
+        parsed_dv = json.loads(parsed["dv"])
+        self.assertEqual(len(parsed_dv), 3)
+        self.assertEqual(parsed_dv[0]["sheet"], "s1")
+        self.assertEqual(parsed_dv[0]["range"], "C2:C5")
+        self.assertEqual(parsed_dv[0]["kind"], "list")
+        self.assertEqual(parsed_dv[0]["options"], ["待办", "进行中", "已完成"])
+        self.assertEqual(parsed_dv[0]["prompt"], "请选择状态")
+        self.assertEqual(parsed_dv[1]["kind"], "number")
+        self.assertEqual(parsed_dv[1]["min"], 1)
+        self.assertEqual(parsed_dv[1]["max"], 100)
+        self.assertEqual(parsed_dv[2]["sheet"], "s2")
+        self.assertEqual(parsed_dv[2]["kind"], "length")
+        self.assertEqual(parsed_dv[2]["min"], 2)
+        self.assertEqual(parsed_dv[2]["max"], 20)
+
     def test_store_validates_freeze_targets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(Path(tmp) / "test.db")

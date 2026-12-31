@@ -17,6 +17,7 @@ NS_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 NS_CT = "http://schemas.openxmlformats.org/package/2006/content-types"
 NS_CP = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
 NS_VT = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+NS_TBL_URI = "http://schemas.openxmlformats.org/drawingml/2006/table"
 
 EMU_PER_PX = 9525  # 960px -> 9144000 EMU (10in), 540px -> 5143500 EMU (5.625in)
 SLIDE_W_PX = 960
@@ -65,6 +66,7 @@ VALID_KINDS = {
     "minus",
     "textbox",
     "image",
+    "table",
 }
 
 
@@ -106,6 +108,76 @@ def _hex6(color: str, fallback: str = "446995") -> str:
     if color and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
         return color[1:].upper()
     return fallback
+
+
+def _sanitize_master(raw: str | dict | None) -> dict[str, str]:
+    if not raw:
+        return {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for k in ("titleFont", "bodyFont"):
+        v = raw.get(k)
+        if isinstance(v, str):
+            v = v.strip()
+            if 0 < len(v) <= 40 and not re.search(r"[\x00-\x1f\x7f]", v):
+                out[k] = v
+    for k in ("titleColor", "bodyColor", "accentColor", "defaultBg"):
+        v = raw.get(k)
+        if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+            out[k] = v.lower()
+    logo = raw.get("logoText")
+    if isinstance(logo, str):
+        logo = logo.strip()
+        if 0 < len(logo) <= 60 and not re.search(r"[\x00-\x1f\x7f]", logo):
+            out["logoText"] = logo
+    return out
+
+
+def _normalize_table_rows(raw_rows: object) -> list[list[str]]:
+    if not isinstance(raw_rows, list) or not raw_rows:
+        return [["列 1", "列 2"], ["", ""]]
+    rows: list[list[str]] = []
+    for row in raw_rows[:10]:
+        if isinstance(row, list) and row:
+            rows.append([str(c)[:200] for c in row[:8]])
+        else:
+            rows.append([""])
+    col_count = max(1, min(8, max(len(r) for r in rows)))
+    return [r + [""] * (col_count - len(r)) for r in rows]
+
+
+def _add_drawing_text_body(
+    parent: etree._Element,
+    text: str,
+    *,
+    font_size_px: int = 14,
+    color_hex: str = "1F2937",
+    bold: bool = False,
+    align: str = "l",
+    anchor: str = "ctr",
+) -> None:
+    tx = etree.SubElement(parent, f"{{{NS_A}}}txBody")
+    etree.SubElement(tx, f"{{{NS_A}}}bodyPr", wrap="square", anchor=anchor)
+    etree.SubElement(tx, f"{{{NS_A}}}lstStyle")
+    lines = text.split("\n") if text else [""]
+    sz_val = str(max(800, min(7200, round(font_size_px * 75))))
+    for line in lines:
+        p_el = etree.SubElement(tx, f"{{{NS_A}}}p")
+        etree.SubElement(p_el, f"{{{NS_A}}}pPr", algn=align)
+        r_el = etree.SubElement(p_el, f"{{{NS_A}}}r")
+        rpr = etree.SubElement(r_el, f"{{{NS_A}}}rPr", lang="zh-CN", sz=sz_val)
+        if bold:
+            rpr.set("b", "1")
+        sf = etree.SubElement(rpr, f"{{{NS_A}}}solidFill")
+        etree.SubElement(sf, f"{{{NS_A}}}srgbClr", val=color_hex)
+        t_el = etree.SubElement(r_el, f"{{{NS_A}}}t")
+        t_el.text = line
 
 
 def _add_text_body(
@@ -237,27 +309,30 @@ def _build_slide_xml(
         except ValueError:
             pass
 
-    for item in shapes:
+    def append_shape(parent_el: etree._Element, item: dict) -> None:
+        nonlocal next_id
         kind = str(item.get("kind", "rect"))
         if kind not in VALID_KINDS:
-            continue
+            return
         x = round(float(item.get("x", 100)))
         y = round(float(item.get("y", 100)))
         w = max(10, round(float(item.get("w", 150))))
         h = max(10, round(float(item.get("h", 90))))
         rot = round(float(item.get("rot", 0)))
-        meta = {
+        gid = item.get("groupId")
+        gid_str = str(gid) if isinstance(gid, str) and re.fullmatch(r"[\w-]{1,32}", gid) else ""
+        meta: dict[str, object] = {
             "id": str(item.get("id", f"s{next_id}")),
             "kind": kind,
             **({"locked": True} if item.get("locked") else {}),
-            **({"groupId": str(item["groupId"])} if item.get("groupId") else {}),
+            **({"groupId": gid_str} if gid_str else {}),
         }
-        descr = "core-shape:" + json.dumps(meta, separators=(",", ":"))
 
         if kind == "image" and isinstance(item.get("img"), str):
             m = re.fullmatch(r"data:image/(png|jpeg);base64,([a-zA-Z0-9+/]+=*)", item["img"])
             if not m:
-                continue
+                return
+            descr = "core-shape:" + json.dumps(meta, separators=(",", ":"))
             ext = "jpg" if m[1] == "jpeg" else "png"
             img_bytes = base64.b64decode(m[2])
             media_name = f"image{len(media_entries) + 1}.{ext}"
@@ -270,12 +345,16 @@ def _build_slide_xml(
                     f"../media/{media_name}",
                 )
             )
-            pic = etree.SubElement(sp_tree, f"{{{NS_P}}}pic")
+            pic = etree.SubElement(parent_el, f"{{{NS_P}}}pic")
             nv = etree.SubElement(pic, f"{{{NS_P}}}nvPicPr")
             etree.SubElement(nv, f"{{{NS_P}}}cNvPr", id=str(next_id), name=f"CoreShape_{meta['id']}", descr=descr)
             next_id += 1
             cnv = etree.SubElement(nv, f"{{{NS_P}}}cNvPicPr")
-            etree.SubElement(cnv, f"{{{NS_A}}}picLocks", noChangeAspect="1")
+            locks_attr = {"noChangeAspect": "1"}
+            if item.get("locked"):
+                locks_attr["noMove"] = "1"
+                locks_attr["noResize"] = "1"
+            etree.SubElement(cnv, f"{{{NS_A}}}picLocks", **locks_attr)
             etree.SubElement(nv, f"{{{NS_P}}}nvPr")
             bf = etree.SubElement(pic, f"{{{NS_P}}}blipFill")
             etree.SubElement(bf, f"{{{NS_A}}}blip", {f"{{{NS_R}}}embed": rid})
@@ -289,9 +368,83 @@ def _build_slide_xml(
             etree.SubElement(xfrm, f"{{{NS_A}}}ext", cx=str(w * EMU_PER_PX), cy=str(h * EMU_PER_PX))
             geom = etree.SubElement(sppr, f"{{{NS_A}}}prstGeom", prst="rect")
             etree.SubElement(geom, f"{{{NS_A}}}avLst")
-            continue
+            return
 
-        sp = etree.SubElement(sp_tree, f"{{{NS_P}}}sp")
+        if kind == "table":
+            rows = _normalize_table_rows(item.get("rows"))
+            header_row = bool(item.get("headerRow", True))
+            fill_raw = str(item.get("fill", "#446995"))
+            fill_hex = _hex6(fill_raw, "446995")
+            body_color_hex = _hex6(str(item.get("color", "#1f2937")), "1F2937")
+            fsize = max(8, min(72, round(float(item.get("fontSize", 14)))))
+            meta["fill"] = "#" + fill_hex.lower()
+            meta["headerRow"] = header_row
+            descr = "core-shape:" + json.dumps(meta, separators=(",", ":"))
+
+            gf = etree.SubElement(parent_el, f"{{{NS_P}}}graphicFrame")
+            nv_gf = etree.SubElement(gf, f"{{{NS_P}}}nvGraphicFramePr")
+            etree.SubElement(nv_gf, f"{{{NS_P}}}cNvPr", id=str(next_id), name=f"CoreShape_{meta['id']}", descr=descr)
+            next_id += 1
+            cnv_gf = etree.SubElement(nv_gf, f"{{{NS_P}}}cNvGraphicFramePr")
+            if item.get("locked"):
+                etree.SubElement(cnv_gf, f"{{{NS_A}}}graphicFrameLocks", noMove="1", noResize="1")
+            etree.SubElement(nv_gf, f"{{{NS_P}}}nvPr")
+
+            xfrm = etree.SubElement(gf, f"{{{NS_P}}}xfrm")
+            if rot:
+                xfrm.set("rot", str(rot * 60000))
+            etree.SubElement(xfrm, f"{{{NS_A}}}off", x=str(x * EMU_PER_PX), y=str(y * EMU_PER_PX))
+            etree.SubElement(xfrm, f"{{{NS_A}}}ext", cx=str(w * EMU_PER_PX), cy=str(h * EMU_PER_PX))
+
+            graphic = etree.SubElement(gf, f"{{{NS_A}}}graphic")
+            gdata = etree.SubElement(graphic, f"{{{NS_A}}}graphicData", uri=NS_TBL_URI)
+            tbl = etree.SubElement(gdata, f"{{{NS_A}}}tbl")
+            etree.SubElement(
+                tbl,
+                f"{{{NS_A}}}tblPr",
+                firstRow="1" if header_row else "0",
+                bandRow="1",
+            )
+            num_rows = len(rows)
+            num_cols = len(rows[0])
+            total_w_emu = w * EMU_PER_PX
+            total_h_emu = h * EMU_PER_PX
+            col_w_emu = max(1, total_w_emu // num_cols)
+            row_h_emu = max(1, total_h_emu // num_rows)
+
+            tbl_grid = etree.SubElement(tbl, f"{{{NS_A}}}tblGrid")
+            for c_idx in range(num_cols):
+                cw = total_w_emu - col_w_emu * (num_cols - 1) if c_idx == num_cols - 1 else col_w_emu
+                etree.SubElement(tbl_grid, f"{{{NS_A}}}gridCol", w=str(cw))
+
+            for r_idx, row in enumerate(rows):
+                rh = total_h_emu - row_h_emu * (num_rows - 1) if r_idx == num_rows - 1 else row_h_emu
+                tr = etree.SubElement(tbl, f"{{{NS_A}}}tr", h=str(rh))
+                is_hdr = header_row and r_idx == 0
+                cell_bg = fill_hex if is_hdr else ("F8FAFC" if r_idx % 2 == 1 else "FFFFFF")
+                txt_clr = "FFFFFF" if is_hdr else body_color_hex
+                for cell_txt in row:
+                    tc = etree.SubElement(tr, f"{{{NS_A}}}tc")
+                    _add_drawing_text_body(
+                        tc,
+                        cell_txt,
+                        font_size_px=fsize,
+                        color_hex=txt_clr,
+                        bold=is_hdr,
+                        align="l",
+                        anchor="ctr",
+                    )
+                    tc_pr = etree.SubElement(tc, f"{{{NS_A}}}tcPr")
+                    for side in ("lnL", "lnR", "lnT", "lnB"):
+                        ln = etree.SubElement(tc_pr, f"{{{NS_A}}}{side}", w="12700")
+                        lsf = etree.SubElement(ln, f"{{{NS_A}}}solidFill")
+                        etree.SubElement(lsf, f"{{{NS_A}}}srgbClr", val="CBD5E1")
+                    sf = etree.SubElement(tc_pr, f"{{{NS_A}}}solidFill")
+                    etree.SubElement(sf, f"{{{NS_A}}}srgbClr", val=cell_bg)
+            return
+
+        descr = "core-shape:" + json.dumps(meta, separators=(",", ":"))
+        sp = etree.SubElement(parent_el, f"{{{NS_P}}}sp")
         nv = etree.SubElement(sp, f"{{{NS_P}}}nvSpPr")
         etree.SubElement(nv, f"{{{NS_P}}}cNvPr", id=str(next_id), name=f"CoreShape_{meta['id']}", descr=descr)
         next_id += 1
@@ -337,6 +490,63 @@ def _build_slide_xml(
                 align="l" if kind == "textbox" else "ctr",
                 anchor="t" if kind == "textbox" else "ctr",
             )
+
+    valid_shapes: list[dict] = []
+    for item in shapes:
+        if not isinstance(item, dict):
+            continue
+        k = str(item.get("kind", "rect"))
+        if k not in VALID_KINDS:
+            continue
+        if k == "image":
+            img = item.get("img")
+            if not isinstance(img, str) or not re.fullmatch(r"data:image/(png|jpeg);base64,([a-zA-Z0-9+/]+=*)", img):
+                continue
+        valid_shapes.append(item)
+
+    group_members: dict[str, list[dict]] = {}
+    for item in valid_shapes:
+        gid = item.get("groupId")
+        if isinstance(gid, str) and re.fullmatch(r"[\w-]{1,32}", gid):
+            group_members.setdefault(gid, []).append(item)
+
+    emitted_groups: set[str] = set()
+    for item in valid_shapes:
+        gid = item.get("groupId")
+        if isinstance(gid, str) and gid in group_members and len(group_members[gid]) >= 2:
+            if gid in emitted_groups:
+                continue
+            emitted_groups.add(gid)
+            members = group_members[gid]
+            gx = min(round(float(m.get("x", 100))) for m in members)
+            gy = min(round(float(m.get("y", 100))) for m in members)
+            gx2 = max(round(float(m.get("x", 100))) + max(10, round(float(m.get("w", 150)))) for m in members)
+            gy2 = max(round(float(m.get("y", 100))) + max(10, round(float(m.get("h", 90)))) for m in members)
+            gw = max(10, gx2 - gx)
+            gh = max(10, gy2 - gy)
+
+            grp_sp = etree.SubElement(sp_tree, f"{{{NS_P}}}grpSp")
+            nv_g = etree.SubElement(grp_sp, f"{{{NS_P}}}nvGrpSpPr")
+            etree.SubElement(
+                nv_g,
+                f"{{{NS_P}}}cNvPr",
+                id=str(next_id),
+                name=f"CoreGroup_{gid}",
+                descr=f"core-group:{gid}",
+            )
+            next_id += 1
+            etree.SubElement(nv_g, f"{{{NS_P}}}cNvGrpSpPr")
+            etree.SubElement(nv_g, f"{{{NS_P}}}nvPr")
+            g_pr = etree.SubElement(grp_sp, f"{{{NS_P}}}grpSpPr")
+            xf = etree.SubElement(g_pr, f"{{{NS_A}}}xfrm")
+            etree.SubElement(xf, f"{{{NS_A}}}off", x=str(gx * EMU_PER_PX), y=str(gy * EMU_PER_PX))
+            etree.SubElement(xf, f"{{{NS_A}}}ext", cx=str(gw * EMU_PER_PX), cy=str(gh * EMU_PER_PX))
+            etree.SubElement(xf, f"{{{NS_A}}}chOff", x=str(gx * EMU_PER_PX), y=str(gy * EMU_PER_PX))
+            etree.SubElement(xf, f"{{{NS_A}}}chExt", cx=str(gw * EMU_PER_PX), cy=str(gh * EMU_PER_PX))
+            for m_item in members:
+                append_shape(grp_sp, m_item)
+        else:
+            append_shape(sp_tree, item)
 
     # Slide transition
     tr = values.get(f"transition:{slide_num}", "")
@@ -438,8 +648,9 @@ def write_pptx(values: dict[str, str]) -> bytes:
     )
     etree.SubElement(pres, f"{{{NS_P}}}notesSz", cx="6858000", cy="9144000")
 
-    # Store Core Office deck metadata (theme, footer, per-slide layout/anim/grad bg) in docProps/custom.xml
-    custom_meta = {
+    # Store Core Office deck metadata (theme, footer, master, per-slide layout/anim/grad bg) in docProps/custom.xml
+    master_dict = _sanitize_master(values.get("master", ""))
+    custom_meta: dict[str, object] = {
         "theme": values.get("theme", ""),
         "footer": values.get("footer", ""),
         "slides": [
@@ -451,6 +662,8 @@ def write_pptx(values: dict[str, str]) -> bytes:
             for n in order
         ],
     }
+    if master_dict:
+        custom_meta["master"] = master_dict
     custom_props = etree.Element(f"{{{NS_CP}}}Properties", nsmap={None: NS_CP, "vt": NS_VT})
     prop_el = etree.SubElement(
         custom_props,
@@ -549,25 +762,48 @@ def write_pptx(values: dict[str, str]) -> bytes:
         f'<p:cSld name="Blank"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
         f'<p:grpSpPr/></p:spTree></p:cSld></p:sldLayout>'
     ).encode()
-    theme_xml = (
-        f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        f'<a:theme xmlns:a="{NS_A}" name="CoreOffice"><a:themeElements>'
-        f'<a:clrScheme name="CoreOffice">'
-        f'<a:dk1><a:srgbClr val="1F2937"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>'
-        f'<a:dk2><a:srgbClr val="334155"/></a:dk2><a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>'
-        f'<a:accent1><a:srgbClr val="446995"/></a:accent1><a:accent2><a:srgbClr val="C43E1C"/></a:accent2>'
-        f'<a:accent3><a:srgbClr val="107C41"/></a:accent3><a:accent4><a:srgbClr val="D97706"/></a:accent4>'
-        f'<a:accent5><a:srgbClr val="7C3AED"/></a:accent5><a:accent6><a:srgbClr val="0891B2"/></a:accent6>'
-        f'<a:hlink><a:srgbClr val="185ABD"/></a:hlink><a:folHlink><a:srgbClr val="6D28D9"/></a:folHlink>'
-        f'</a:clrScheme>'
-        f'<a:fontScheme name="CoreOffice"><a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:majorFont>'
-        f'<a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="Microsoft YaHei"/><a:cs typeface=""/></a:minorFont></a:fontScheme>'
-        f'<a:fmtScheme name="CoreOffice"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
-        f'<a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>'
-        f'<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>'
-        f'<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme>'
-        f'</a:themeElements></a:theme>'
-    ).encode()
+    accent1_hex = _hex6(master_dict.get("accentColor", ""), "446995")
+    major_ea = master_dict.get("titleFont", "Microsoft YaHei")
+    minor_ea = master_dict.get("bodyFont", "Microsoft YaHei")
+    theme_root = etree.Element(f"{{{NS_A}}}theme", nsmap={"a": NS_A}, name="CoreOffice")
+    theme_els = etree.SubElement(theme_root, f"{{{NS_A}}}themeElements")
+    clr_scheme = etree.SubElement(theme_els, f"{{{NS_A}}}clrScheme", name="CoreOffice")
+    for cname, cval in (
+        ("dk1", "1F2937"),
+        ("lt1", "FFFFFF"),
+        ("dk2", "334155"),
+        ("lt2", "F8FAFC"),
+        ("accent1", accent1_hex),
+        ("accent2", "C43E1C"),
+        ("accent3", "107C41"),
+        ("accent4", "D97706"),
+        ("accent5", "7C3AED"),
+        ("accent6", "0891B2"),
+        ("hlink", "185ABD"),
+        ("folHlink", "6D28D9"),
+    ):
+        c_el = etree.SubElement(clr_scheme, f"{{{NS_A}}}{cname}")
+        etree.SubElement(c_el, f"{{{NS_A}}}srgbClr", val=cval)
+    font_scheme = etree.SubElement(theme_els, f"{{{NS_A}}}fontScheme", name="CoreOffice")
+    maj = etree.SubElement(font_scheme, f"{{{NS_A}}}majorFont")
+    etree.SubElement(maj, f"{{{NS_A}}}latin", typeface="Calibri")
+    etree.SubElement(maj, f"{{{NS_A}}}ea", typeface=major_ea)
+    etree.SubElement(maj, f"{{{NS_A}}}cs", typeface="")
+    mnr = etree.SubElement(font_scheme, f"{{{NS_A}}}minorFont")
+    etree.SubElement(mnr, f"{{{NS_A}}}latin", typeface="Calibri")
+    etree.SubElement(mnr, f"{{{NS_A}}}ea", typeface=minor_ea)
+    etree.SubElement(mnr, f"{{{NS_A}}}cs", typeface="")
+    fmt_scheme = etree.SubElement(theme_els, f"{{{NS_A}}}fmtScheme", name="CoreOffice")
+    fsl = etree.SubElement(fmt_scheme, f"{{{NS_A}}}fillStyleLst")
+    etree.SubElement(etree.SubElement(fsl, f"{{{NS_A}}}solidFill"), f"{{{NS_A}}}schemeClr", val="phClr")
+    lsl = etree.SubElement(fmt_scheme, f"{{{NS_A}}}lnStyleLst")
+    ln_el = etree.SubElement(lsl, f"{{{NS_A}}}ln", w="9525")
+    etree.SubElement(etree.SubElement(ln_el, f"{{{NS_A}}}solidFill"), f"{{{NS_A}}}schemeClr", val="phClr")
+    esl = etree.SubElement(fmt_scheme, f"{{{NS_A}}}effectStyleLst")
+    etree.SubElement(etree.SubElement(esl, f"{{{NS_A}}}effectStyle"), f"{{{NS_A}}}effectLst")
+    bfsl = etree.SubElement(fmt_scheme, f"{{{NS_A}}}bgFillStyleLst")
+    etree.SubElement(etree.SubElement(bfsl, f"{{{NS_A}}}solidFill"), f"{{{NS_A}}}schemeClr", val="phClr")
+    theme_xml = etree.tostring(theme_root, encoding="UTF-8", xml_declaration=True)
 
     buf = io.BytesIO()
     with ZipFile(buf, "w", ZIP_DEFLATED) as zf:
@@ -651,6 +887,366 @@ def _extract_text(el: etree._Element) -> str:
     return "\n".join(lines).strip()
 
 
+def _parse_slide_tree(
+    sp_tree: etree._Element,
+    *,
+    slide_idx: int,
+    scale_x: float,
+    scale_y: float,
+    srels: dict[str, tuple[str, str]],
+    zf: ZipFile,
+    names: set[str],
+    warnings: list[str],
+) -> tuple[str, str, str, list[dict]]:
+    shapes_out: list[dict] = []
+    title_val = ""
+    sub_val = ""
+    extra_val = ""
+    grp_counter = 0
+
+    def map_box(
+        xfrm_el: etree._Element | None,
+        transform: tuple[float, float, float, float],
+        default_x: int = 100,
+        default_y: int = 100,
+        default_w: int = 150,
+        default_h: int = 90,
+    ) -> tuple[int, int, int, int, int]:
+        tx, ty, sx, sy = transform
+        off = xfrm_el.find(f"{{{NS_A}}}off") if xfrm_el is not None else None
+        ext = xfrm_el.find(f"{{{NS_A}}}ext") if xfrm_el is not None else None
+        if off is not None:
+            raw_x = int(off.get("x", "0"))
+            raw_y = int(off.get("y", "0"))
+            x_val = max(0, min(1200, round((tx + raw_x * sx) * scale_x)))
+            y_val = max(0, min(1200, round((ty + raw_y * sy) * scale_y)))
+        else:
+            x_val, y_val = default_x, default_y
+        if ext is not None:
+            raw_w = int(ext.get("cx", str(default_w * EMU_PER_PX)))
+            raw_h = int(ext.get("cy", str(default_h * EMU_PER_PX)))
+            w_val = max(20, min(1200, round(raw_w * sx * scale_x)))
+            h_val = max(20, min(1200, round(raw_h * sy * scale_y)))
+        else:
+            w_val, h_val = default_w, default_h
+        rot_val = 0
+        if xfrm_el is not None and xfrm_el.get("rot"):
+            rot_val = round(int(xfrm_el.get("rot")) / 60000) % 360
+        return x_val, y_val, w_val, h_val, rot_val
+
+    def parse_container(
+        container: etree._Element,
+        transform: tuple[float, float, float, float],
+        inherited_group_id: str | None,
+    ) -> None:
+        nonlocal title_val, sub_val, extra_val, grp_counter
+        p_tx, p_ty, p_sx, p_sy = transform
+
+        for child in container:
+            tag = etree.QName(child).localname
+            if tag == "grpSp":
+                grp_counter += 1
+                grp_cnv = child.find(f"{{{NS_P}}}nvGrpSpPr/{{{NS_P}}}cNvPr")
+                g_descr = str(grp_cnv.get("descr") or "") if grp_cnv is not None else ""
+                g_name = str(grp_cnv.get("name") or "") if grp_cnv is not None else ""
+                gid = inherited_group_id
+                if not gid:
+                    if g_descr.startswith("core-group:"):
+                        cand = g_descr[len("core-group:") :]
+                    elif g_name.startswith("CoreGroup_"):
+                        cand = g_name[len("CoreGroup_") :]
+                    else:
+                        cand = f"grp{slide_idx}_{grp_counter}"
+                    gid = cand if re.fullmatch(r"[\w-]{1,32}", cand) else f"grp{slide_idx}_{grp_counter}"
+
+                g_xfrm = child.find(f"{{{NS_P}}}grpSpPr/{{{NS_A}}}xfrm")
+                local_tx, local_ty, local_sx, local_sy = 0.0, 0.0, 1.0, 1.0
+                if g_xfrm is not None:
+                    g_off = g_xfrm.find(f"{{{NS_A}}}off")
+                    g_ext = g_xfrm.find(f"{{{NS_A}}}ext")
+                    ch_off = g_xfrm.find(f"{{{NS_A}}}chOff")
+                    ch_ext = g_xfrm.find(f"{{{NS_A}}}chExt")
+                    off_x = int(g_off.get("x", "0")) if g_off is not None else 0
+                    off_y = int(g_off.get("y", "0")) if g_off is not None else 0
+                    ext_cx = int(g_ext.get("cx", "0")) if g_ext is not None else 0
+                    ext_cy = int(g_ext.get("cy", "0")) if g_ext is not None else 0
+                    ch_x = int(ch_off.get("x", "0")) if ch_off is not None else 0
+                    ch_y = int(ch_off.get("y", "0")) if ch_off is not None else 0
+                    ch_cx = int(ch_ext.get("cx", "0")) if ch_ext is not None else 0
+                    ch_cy = int(ch_ext.get("cy", "0")) if ch_ext is not None else 0
+                    if ext_cx > 0 and ch_cx > 0:
+                        local_sx = ext_cx / ch_cx
+                        local_tx = off_x - ch_x * local_sx
+                    if ext_cy > 0 and ch_cy > 0:
+                        local_sy = ext_cy / ch_cy
+                        local_ty = off_y - ch_y * local_sy
+
+                next_transform = (
+                    p_tx + p_sx * local_tx,
+                    p_ty + p_sy * local_ty,
+                    p_sx * local_sx,
+                    p_sy * local_sy,
+                )
+                parse_container(child, next_transform, gid)
+                continue
+
+            if tag == "sp":
+                cnv_pr = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}cNvPr")
+                sp_name = str(cnv_pr.get("name") or "") if cnv_pr is not None else ""
+                descr = str(cnv_pr.get("descr") or "") if cnv_pr is not None else ""
+                ph = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}nvPr/{{{NS_P}}}ph")
+                ph_type = str(ph.get("type") or "") if ph is not None else ""
+                txt = _extract_text(child)
+
+                # Placeholders -> title/subtitle/extra (only at top level)
+                if inherited_group_id is None:
+                    if sp_name == "CoreTitle" or (ph is not None and ph_type in ("title", "ctrTitle") and not title_val):
+                        title_val = txt[:4000]
+                        continue
+                    if sp_name == "CoreSubtitle" or (ph is not None and ph_type in ("subTitle", "body") and not sub_val):
+                        sub_val = txt[:4000]
+                        continue
+                    if sp_name == "CoreExtra" or (ph is not None and ph_type == "body" and not extra_val):
+                        extra_val = txt[:4000]
+                        continue
+
+                if len(shapes_out) >= 20:
+                    continue
+
+                xfrm = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}xfrm")
+                x, y, w, h, rot = map_box(xfrm, transform, 100, 100, 150, 90)
+
+                meta: dict = {}
+                if descr.startswith("core-shape:"):
+                    try:
+                        meta = json.loads(descr[len("core-shape:") :])
+                    except ValueError:
+                        meta = {}
+
+                prst_el = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}prstGeom")
+                prst = str(prst_el.get("prst") or "rect") if prst_el is not None else "rect"
+                cnv_sp = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}cNvSpPr")
+                is_txbox = cnv_sp is not None and cnv_sp.get("txBox") == "1"
+
+                kind = str(meta.get("kind") or ("textbox" if is_txbox else PRST_TO_KIND.get(prst, "rect")))
+                if kind not in VALID_KINDS or kind in ("image", "table"):
+                    kind = "rect"
+
+                fill = ""
+                sf_clr = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr")
+                if sf_clr is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(sf_clr.get("val") or "")):
+                    fill = "#" + str(sf_clr.get("val")).lower()
+                elif kind in ("dashed", "line"):
+                    ln_clr = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}ln/{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr")
+                    if ln_clr is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(ln_clr.get("val") or "")):
+                        fill = "#" + str(ln_clr.get("val")).lower()
+                    else:
+                        fill = "#446995"
+                elif kind != "textbox":
+                    fill = "#446995"
+
+                rpr = child.find(f".//{{{NS_A}}}rPr")
+                t_color = "#1f2937" if kind == "textbox" else "#ffffff"
+                fsize = 20 if kind == "textbox" else 16
+                if rpr is not None:
+                    tc = rpr.find(f"{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr")
+                    if tc is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(tc.get("val") or "")):
+                        t_color = "#" + str(tc.get("val")).lower()
+                    if rpr.get("sz") and str(rpr.get("sz")).isdigit():
+                        fsize = max(8, min(72, round(int(rpr.get("sz")) / 75)))
+
+                sid_str = str(meta.get("id") or f"s{slide_idx}_{len(shapes_out) + 1}")
+                if not re.fullmatch(r"[\w-]{1,32}", sid_str):
+                    sid_str = f"s{slide_idx}_{len(shapes_out) + 1}"
+
+                sp_locks = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}cNvSpPr/{{{NS_A}}}spLocks")
+                locked = bool(meta.get("locked")) or (
+                    sp_locks is not None and sp_locks.get("noMove") == "1"
+                )
+
+                sh: dict = {
+                    "id": sid_str,
+                    "kind": kind,
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                    "fill": fill,
+                    "color": t_color,
+                    "fontSize": fsize,
+                    "text": txt[:500],
+                }
+                if rot:
+                    sh["rot"] = rot
+                if locked:
+                    sh["locked"] = True
+                final_gid = inherited_group_id or (
+                    meta["groupId"]
+                    if isinstance(meta.get("groupId"), str) and re.fullmatch(r"[\w-]{1,32}", meta["groupId"])
+                    else None
+                )
+                if final_gid:
+                    sh["groupId"] = final_gid
+                shapes_out.append(sh)
+
+            elif tag == "pic" and len(shapes_out) < 20:
+                cnv_pr = child.find(f"{{{NS_P}}}nvPicPr/{{{NS_P}}}cNvPr")
+                descr = str(cnv_pr.get("descr") or "") if cnv_pr is not None else ""
+                meta = {}
+                if descr.startswith("core-shape:"):
+                    try:
+                        meta = json.loads(descr[len("core-shape:") :])
+                    except ValueError:
+                        meta = {}
+                blip = child.find(f".//{{{NS_A}}}blip")
+                rid = str(blip.get(f"{{{NS_R}}}embed") or "") if blip is not None else ""
+                if rid not in srels:
+                    continue
+                mpath = srels[rid][1]
+                if mpath not in names:
+                    continue
+                raw_img = zf.read(mpath)
+                if len(raw_img) > 220000:
+                    warnings.append(f"第 {slide_idx} 页图片超过 220 KB，已跳过")
+                    continue
+                low_m = mpath.lower()
+                if low_m.endswith(".png"):
+                    mime = "png"
+                elif low_m.endswith((".jpg", ".jpeg")):
+                    mime = "jpeg"
+                else:
+                    continue
+                data_uri = f"data:image/{mime};base64," + base64.b64encode(raw_img).decode("ascii")
+                xfrm = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}xfrm")
+                x, y, w, h, rot = map_box(xfrm, transform, 120, 120, 280, 180)
+                sid_str = str(meta.get("id") or f"img{slide_idx}_{len(shapes_out) + 1}")
+                if not re.fullmatch(r"[\w-]{1,32}", sid_str):
+                    sid_str = f"img{slide_idx}_{len(shapes_out) + 1}"
+                pic_locks = child.find(f"{{{NS_P}}}nvPicPr/{{{NS_P}}}cNvPicPr/{{{NS_A}}}picLocks")
+                locked = bool(meta.get("locked")) or (
+                    pic_locks is not None and pic_locks.get("noMove") == "1"
+                )
+                sh = {
+                    "id": sid_str,
+                    "kind": "image",
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                    "fill": "",
+                    "color": "#ffffff",
+                    "fontSize": 16,
+                    "text": "",
+                    "img": data_uri,
+                }
+                if rot:
+                    sh["rot"] = rot
+                if locked:
+                    sh["locked"] = True
+                final_gid = inherited_group_id or (
+                    meta["groupId"]
+                    if isinstance(meta.get("groupId"), str) and re.fullmatch(r"[\w-]{1,32}", meta["groupId"])
+                    else None
+                )
+                if final_gid:
+                    sh["groupId"] = final_gid
+                shapes_out.append(sh)
+
+            elif tag == "graphicFrame" and len(shapes_out) < 20:
+                tbl = child.find(f".//{{{NS_A}}}tbl")
+                if tbl is None:
+                    continue
+                cnv_pr = child.find(f"{{{NS_P}}}nvGraphicFramePr/{{{NS_P}}}cNvPr")
+                descr = str(cnv_pr.get("descr") or "") if cnv_pr is not None else ""
+                meta = {}
+                if descr.startswith("core-shape:"):
+                    try:
+                        meta = json.loads(descr[len("core-shape:") :])
+                    except ValueError:
+                        meta = {}
+                xfrm = child.find(f"{{{NS_P}}}xfrm")
+                if xfrm is None:
+                    xfrm = child.find(f"{{{NS_A}}}xfrm")
+                x, y, w, h, rot = map_box(xfrm, transform, 120, 140, 420, 180)
+
+                tbl_pr = tbl.find(f"{{{NS_A}}}tblPr")
+                if tbl_pr is not None and tbl_pr.get("firstRow") is not None:
+                    header_row = tbl_pr.get("firstRow") == "1"
+                else:
+                    header_row = bool(meta.get("headerRow", False))
+
+                raw_rows: list[list[str]] = []
+                tr_els = tbl.findall(f"{{{NS_A}}}tr")
+                for tr in tr_els[:10]:
+                    row_cells = [_extract_text(tc)[:200] for tc in tr.findall(f"{{{NS_A}}}tc")[:8]]
+                    if row_cells:
+                        raw_rows.append(row_cells)
+                rows_out = _normalize_table_rows(raw_rows)
+
+                fill = "#446995"
+                if isinstance(meta.get("fill"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", meta["fill"]):
+                    fill = meta["fill"].lower()
+                elif header_row and tr_els:
+                    hdr_clr = tr_els[0].find(
+                        f"{{{NS_A}}}tc/{{{NS_A}}}tcPr/{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr"
+                    )
+                    if hdr_clr is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(hdr_clr.get("val") or "")):
+                        fill = "#" + str(hdr_clr.get("val")).lower()
+
+                t_color = "#1f2937"
+                fsize = 14
+                sample_tr = tr_els[1] if len(tr_els) > 1 and header_row else (tr_els[0] if tr_els else None)
+                if sample_tr is not None:
+                    rpr = sample_tr.find(f".//{{{NS_A}}}rPr")
+                    if rpr is not None:
+                        tc = rpr.find(f"{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr")
+                        if tc is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(tc.get("val") or "")):
+                            cand_clr = "#" + str(tc.get("val")).lower()
+                            if not (header_row and sample_tr is tr_els[0] and cand_clr == "#ffffff"):
+                                t_color = cand_clr
+                        if rpr.get("sz") and str(rpr.get("sz")).isdigit():
+                            fsize = max(8, min(72, round(int(rpr.get("sz")) / 75)))
+
+                sid_str = str(meta.get("id") or f"tbl{slide_idx}_{len(shapes_out) + 1}")
+                if not re.fullmatch(r"[\w-]{1,32}", sid_str):
+                    sid_str = f"tbl{slide_idx}_{len(shapes_out) + 1}"
+                gf_locks = child.find(
+                    f"{{{NS_P}}}nvGraphicFramePr/{{{NS_P}}}cNvGraphicFramePr/{{{NS_A}}}graphicFrameLocks"
+                )
+                locked = bool(meta.get("locked")) or (
+                    gf_locks is not None and gf_locks.get("noMove") == "1"
+                )
+                sh = {
+                    "id": sid_str,
+                    "kind": "table",
+                    "x": x,
+                    "y": y,
+                    "w": w,
+                    "h": h,
+                    "fill": fill,
+                    "color": t_color,
+                    "fontSize": fsize,
+                    "text": "",
+                    "rows": rows_out,
+                    "headerRow": header_row,
+                }
+                if rot:
+                    sh["rot"] = rot
+                if locked:
+                    sh["locked"] = True
+                final_gid = inherited_group_id or (
+                    meta["groupId"]
+                    if isinstance(meta.get("groupId"), str) and re.fullmatch(r"[\w-]{1,32}", meta["groupId"])
+                    else None
+                )
+                if final_gid:
+                    sh["groupId"] = final_gid
+                shapes_out.append(sh)
+
+    parse_container(sp_tree, (0.0, 0.0, 1.0, 1.0), None)
+    return title_val, sub_val, extra_val, shapes_out
+
+
 def read_pptx(data: bytes) -> tuple[dict[str, str], list[str]]:
     """Parse a .pptx package into Core Office pptx values dict + warnings."""
     _check_pptx(data)
@@ -727,6 +1323,9 @@ def read_pptx(data: bytes) -> tuple[dict[str, str], list[str]]:
             values["theme"] = str(custom_meta["theme"])
         if isinstance(custom_meta.get("footer"), str) and custom_meta["footer"]:
             values["footer"] = custom_meta["footer"]
+        clean_master = _sanitize_master(custom_meta.get("master"))
+        if clean_master:
+            values["master"] = json.dumps(clean_master, ensure_ascii=False, separators=(",", ":"))
 
         values["slides"] = str(len(slide_paths))
         values["slideOrder"] = json.dumps(list(range(1, len(slide_paths) + 1)))
@@ -784,169 +1383,16 @@ def read_pptx(data: bytes) -> tuple[dict[str, str], list[str]]:
             if sp_tree is None:
                 continue
 
-            shapes_out: list[dict] = []
-            title_val = ""
-            sub_val = ""
-            extra_val = ""
-
-            for child in sp_tree:
-                tag = etree.QName(child).localname
-                if tag == "sp":
-                    cnv_pr = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}cNvPr")
-                    sp_name = str(cnv_pr.get("name") or "") if cnv_pr is not None else ""
-                    descr = str(cnv_pr.get("descr") or "") if cnv_pr is not None else ""
-                    ph = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}nvPr/{{{NS_P}}}ph")
-                    ph_type = str(ph.get("type") or "") if ph is not None else ""
-                    txt = _extract_text(child)
-
-                    # Placeholders -> title/subtitle/extra
-                    if sp_name == "CoreTitle" or (ph is not None and ph_type in ("title", "ctrTitle") and not title_val):
-                        title_val = txt[:4000]
-                        continue
-                    if sp_name == "CoreSubtitle" or (ph is not None and ph_type in ("subTitle", "body") and not sub_val):
-                        sub_val = txt[:4000]
-                        continue
-                    if sp_name == "CoreExtra" or (ph is not None and ph_type == "body" and not extra_val):
-                        extra_val = txt[:4000]
-                        continue
-
-                    if len(shapes_out) >= 20:
-                        continue
-
-                    # Parse geometry
-                    xfrm = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}xfrm")
-                    off = xfrm.find(f"{{{NS_A}}}off") if xfrm is not None else None
-                    ext = xfrm.find(f"{{{NS_A}}}ext") if xfrm is not None else None
-                    x = max(0, min(1200, round(int(off.get("x", "0")) * scale_x))) if off is not None else 100
-                    y = max(0, min(1200, round(int(off.get("y", "0")) * scale_y))) if off is not None else 100
-                    w = max(20, min(1200, round(int(ext.get("cx", str(150 * EMU_PER_PX))) * scale_x))) if ext is not None else 150
-                    h = max(20, min(1200, round(int(ext.get("cy", str(90 * EMU_PER_PX))) * scale_y))) if ext is not None else 90
-                    rot = 0
-                    if xfrm is not None and xfrm.get("rot"):
-                        rot = round(int(xfrm.get("rot")) / 60000) % 360
-
-                    meta: dict = {}
-                    if descr.startswith("core-shape:"):
-                        try:
-                            meta = json.loads(descr[len("core-shape:") :])
-                        except ValueError:
-                            meta = {}
-
-                    prst_el = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}prstGeom")
-                    prst = str(prst_el.get("prst") or "rect") if prst_el is not None else "rect"
-                    cnv_sp = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}cNvSpPr")
-                    is_txbox = cnv_sp is not None and cnv_sp.get("txBox") == "1"
-
-                    kind = str(meta.get("kind") or ("textbox" if is_txbox else PRST_TO_KIND.get(prst, "rect")))
-                    if kind not in VALID_KINDS or kind == "image":
-                        kind = "rect"
-
-                    fill = ""
-                    sf_clr = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr")
-                    if sf_clr is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(sf_clr.get("val") or "")):
-                        fill = "#" + str(sf_clr.get("val")).lower()
-                    elif kind in ("dashed", "line"):
-                        ln_clr = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}ln/{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr")
-                        if ln_clr is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(ln_clr.get("val") or "")):
-                            fill = "#" + str(ln_clr.get("val")).lower()
-                        else:
-                            fill = "#446995"
-                    elif kind != "textbox":
-                        fill = "#446995"
-
-                    rpr = child.find(f".//{{{NS_A}}}rPr")
-                    t_color = "#1f2937" if kind == "textbox" else "#ffffff"
-                    fsize = 20 if kind == "textbox" else 16
-                    if rpr is not None:
-                        tc = rpr.find(f"{{{NS_A}}}solidFill/{{{NS_A}}}srgbClr")
-                        if tc is not None and re.fullmatch(r"[0-9A-Fa-f]{6}", str(tc.get("val") or "")):
-                            t_color = "#" + str(tc.get("val")).lower()
-                        if rpr.get("sz") and str(rpr.get("sz")).isdigit():
-                            fsize = max(8, min(72, round(int(rpr.get("sz")) / 75)))
-
-                    sid_str = str(meta.get("id") or f"s{idx}_{len(shapes_out) + 1}")
-                    if not re.fullmatch(r"[\w-]{1,32}", sid_str):
-                        sid_str = f"s{idx}_{len(shapes_out) + 1}"
-
-                    sp_locks = child.find(f"{{{NS_P}}}nvSpPr/{{{NS_P}}}cNvSpPr/{{{NS_A}}}spLocks")
-                    locked = bool(meta.get("locked")) or (
-                        sp_locks is not None and sp_locks.get("noMove") == "1"
-                    )
-
-                    sh: dict = {
-                        "id": sid_str,
-                        "kind": kind,
-                        "x": x,
-                        "y": y,
-                        "w": w,
-                        "h": h,
-                        "fill": fill,
-                        "color": t_color,
-                        "fontSize": fsize,
-                        "text": txt[:500],
-                    }
-                    if rot:
-                        sh["rot"] = rot
-                    if locked:
-                        sh["locked"] = True
-                    if isinstance(meta.get("groupId"), str) and re.fullmatch(r"[\w-]{1,32}", meta["groupId"]):
-                        sh["groupId"] = meta["groupId"]
-                    shapes_out.append(sh)
-
-                elif tag == "pic" and len(shapes_out) < 20:
-                    cnv_pr = child.find(f"{{{NS_P}}}nvPicPr/{{{NS_P}}}cNvPr")
-                    descr = str(cnv_pr.get("descr") or "") if cnv_pr is not None else ""
-                    meta = {}
-                    if descr.startswith("core-shape:"):
-                        try:
-                            meta = json.loads(descr[len("core-shape:") :])
-                        except ValueError:
-                            meta = {}
-                    blip = child.find(f".//{{{NS_A}}}blip")
-                    rid = str(blip.get(f"{{{NS_R}}}embed") or "") if blip is not None else ""
-                    if rid not in srels:
-                        continue
-                    mpath = srels[rid][1]
-                    if mpath not in names:
-                        continue
-                    raw_img = zf.read(mpath)
-                    if len(raw_img) > 220000:
-                        warnings.append(f"第 {idx} 页图片超过 220 KB，已跳过")
-                        continue
-                    low_m = mpath.lower()
-                    if low_m.endswith(".png"):
-                        mime = "png"
-                    elif low_m.endswith((".jpg", ".jpeg")):
-                        mime = "jpeg"
-                    else:
-                        continue
-                    data_uri = f"data:image/{mime};base64," + base64.b64encode(raw_img).decode("ascii")
-                    xfrm = child.find(f"{{{NS_P}}}spPr/{{{NS_A}}}xfrm")
-                    off = xfrm.find(f"{{{NS_A}}}off") if xfrm is not None else None
-                    ext = xfrm.find(f"{{{NS_A}}}ext") if xfrm is not None else None
-                    x = max(0, min(1200, round(int(off.get("x", "0")) * scale_x))) if off is not None else 120
-                    y = max(0, min(1200, round(int(off.get("y", "0")) * scale_y))) if off is not None else 120
-                    w = max(20, min(1200, round(int(ext.get("cx", str(280 * EMU_PER_PX))) * scale_x))) if ext is not None else 280
-                    h = max(20, min(1200, round(int(ext.get("cy", str(180 * EMU_PER_PX))) * scale_y))) if ext is not None else 180
-                    sid_str = str(meta.get("id") or f"img{idx}_{len(shapes_out) + 1}")
-                    if not re.fullmatch(r"[\w-]{1,32}", sid_str):
-                        sid_str = f"img{idx}_{len(shapes_out) + 1}"
-                    sh = {
-                        "id": sid_str,
-                        "kind": "image",
-                        "x": x,
-                        "y": y,
-                        "w": w,
-                        "h": h,
-                        "fill": "",
-                        "color": "#ffffff",
-                        "fontSize": 16,
-                        "text": "",
-                        "img": data_uri,
-                    }
-                    if meta.get("locked"):
-                        sh["locked"] = True
-                    shapes_out.append(sh)
+            title_val, sub_val, extra_val, shapes_out = _parse_slide_tree(
+                sp_tree,
+                slide_idx=idx,
+                scale_x=scale_x,
+                scale_y=scale_y,
+                srels=srels,
+                zf=zf,
+                names=names,
+                warnings=warnings,
+            )
 
             if title_val:
                 values[f"title:{idx}"] = title_val

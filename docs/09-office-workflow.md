@@ -27,8 +27,8 @@ Word 当前把同类动作放在 [core.tsv](word-tree/core.tsv) 一行，便于�
 | 产品 | 已取得的桌面清单 | 工作表记录 / 不同非空标识 | 下一步 |
 |---|---|---:|---|
 | Word | [Word](word-tree/desktop.tsv) | 5,638 / 2,570 | [网页快照与本地映射](08-word-tree.md) 已能按节点反查 |
-| Excel | [Excel](office-tree/excel.tsv) | 4,926 / 2,243 | [Excel 功能树](office-tree/excel-core.md) 已建档（30 节点），已落地 X01 冻结窗格与 X02 原生 .xlsx 往返 |
-| PowerPoint | [PowerPoint](office-tree/powerpoint.tsv) | 5,230 / 1,881 | [PowerPoint 功能树](office-tree/ppt-core.md) 已建档（25 节点），已落地 P01 对齐分布锁定与 P02 原生 .pptx 往返 |
+| Excel | [Excel](office-tree/excel.tsv) | 4,926 / 2,243 | [Excel 功能树](office-tree/excel-core.md) 已建档（30 节点），已落地 X01 冻结窗格、X02 原生 .xlsx 往返、X20 名称管理器与公式求值、X25 数据验证、X27 持久化图表 |
+| PowerPoint | [PowerPoint](office-tree/powerpoint.tsv) | 5,230 / 1,881 | [PowerPoint 功能树](office-tree/ppt-core.md) 已建档（25 节点），已落地 P01 对齐分布锁定、P02 原生 .pptx 往返、P13 内嵌表格、P24 对象组合、P25 幻灯片母版 |
 
 三张表来自微软 [Microsoft 365 Current Channel 同一固定版本](https://github.com/OfficeDev/office-fluent-ui-command-identifiers/tree/b230a0df45036b2d5e8b49ebf368b3f90ada8d63/Microsoft%20365/Current%20Channel)，附 [许可](office-tree/Microsoft-LICENSE.txt)。Excel、PowerPoint 目前只有桌面候选清单，尚未据此给本地功能判定进度。按 [08 的公开数据下载步骤](08-word-tree.md) 在列出 URL 和生成数据两条命令都加 `--siblings` 可重建这两张表。
 

@@ -11,7 +11,7 @@ P09	开始	段落	文本对齐方式	回归	P1	AlignLeft AlignCenter AlignRight	
 P10	开始	绘图	插入常用形状与自由文本框	回归	P0	ShapesInsertGallery TextBoxInsert	支持矩形、圆形、箭头、星形、菱形、对话框、虚线框、线条、加减号与自由文本框，支持双击内联编辑、拖拽移动与缩放
 P11	开始	编辑	查找与替换	回归	P1	FindDialog ReplaceDialog	支持跨页查找定位与全部替换
 P12	插入	图像	插入本地图片（PNG/JPEG）	回归	P0	PictureInsertFromFilePowerPoint	支持图片嵌入画布、拖拽缩放、多人同步与 .pptx ppt/media 往返
-P13	插入	表格	幻灯片内嵌表格	待核	P2	TableInsertGallery	暂未实现原生幻灯片网格表格对象
+P13	插入	表格	幻灯片内嵌表格	回归	P2	TableInsertGallery	支持插入原生幻灯片网格表格对象（1-10行×1-8列）、内联编辑单元格、增删行列、首行强调与表头填充色，以及 .pptx <p:graphicFrame><a:tbl> 往返
 P14	插入	文本	页眉、页脚与页码	回归	P1	HeaderFooterInsert	支持自定义页脚文本、幻灯片编号显示与标题页隐藏及 .pptx 往返
 P15	设计	主题	演示文稿主题配色切换	回归	P1	SlideThemesGallery	支持简约白、商务蓝、深海夜、暖砂橙、墨绿林五套主题配色
 P16	设计	自定义	设置幻灯片背景（纯色与渐变）	回归	P1	SlideBackgroundFormatDialog	支持自定义纯色与 4 套预设渐变背景及 .pptx 往返
@@ -22,5 +22,5 @@ P20	视图	演示文稿视图	幻灯片浏览视图（网格排序）	回归	P1	
 P21	视图	演示文稿视图	演讲者备注编辑与往返	回归	P1	ViewNotesPageView	支持底部演讲者备注编辑、多人同步与 .pptx notesSlide 往返
 P22	视图	显示与缩放	画布自适应缩放与深色界面	回归	P1	ZoomDialog	支持宽窄屏 16:9 等比缩放、无横向溢出及深色主题
 P23	审阅	批注	幻灯片批注、讨论与版本历史	回归	P1	ReviewNewComment	支持批注侧栏讨论、成员在线状态与历史版本回溯
-P24	开始	排列	组合与取消组合对象	待核	P2	ObjectsGroup ObjectsUngroup	数据模型已预留 groupId 字段校验；待补组合移动/缩放交互与 .pptx <p:grpSp> 往返
-P25	视图	母版视图	幻灯片母版与自定义占位符编辑	待核	P2	GroupMasterViews	暂未实现可视化幻灯片母版编辑器
+P24	开始	排列	组合与取消组合对象	回归	P2	ObjectsGroup ObjectsUngroup	支持多选对象组合与取消组合、单选成员自动选中整组、整组协同拖动/删除及 .pptx <p:grpSp> 往返（含嵌套/缩放坐标变换）
+P25	视图	母版视图	幻灯片母版与自定义占位符编辑	回归	P2	GroupMasterViews	支持可视化幻灯片母版面板编辑标题/正文字体与字色、强调色、默认背景与全局徽标文本，跨页继承、多人同步及 .pptx theme1/custom.xml 往返

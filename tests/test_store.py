@@ -505,3 +505,92 @@ def test_track_lock_enforces_suggest_mode_server_side(book):
     op(book, "edit", kind="set", value="解锁后恢复直接编辑", base=rev)
     assert read(book)["state"]["values"]["body"] == "解锁后恢复直接编辑"
     book.verify("docx")
+
+
+def test_excel_dv_charts_names_and_ppt_table_master_validation(tmp_path):
+    store = Store(tmp_path / "office_new.db")
+    store.create("demo", "xlsx", actors["owner"], "xlsx")
+    store.create("demo", "pptx", actors["owner"], "pptx")
+
+    def apply(doc, **opts):
+        return store.apply(
+            doc, lambda *_: actors["owner"], Command(op=uuid.uuid4().hex, **opts)
+        )
+
+    # Excel X25 dv
+    dv_valid = json.dumps(
+        [
+            {"id": "dv1", "sheet": "s1", "range": "C2:C10", "kind": "list", "options": ["待办", "已完成"]},
+            {"id": "dv2", "sheet": "s1", "range": "D2", "kind": "number", "min": 1, "max": 100, "prompt": "1-100"},
+        ]
+    )
+    apply("xlsx", kind="set", target="dv", value=dv_valid)
+    assert store.read("xlsx", lambda *_: actors["owner"])["state"]["values"]["dv"] == dv_valid
+    for bad_dv in (
+        json.dumps([{"id": "dv_bad", "sheet": "s1", "range": "C2", "kind": "list", "options": []}]),
+        json.dumps([{"id": "dv_bad", "sheet": "s1", "range": "C2", "kind": "number", "min": 10, "max": 5}]),
+        json.dumps([{"id": "dv_bad", "sheet": "s1", "range": "C2", "kind": "number", "min": True}]),
+        json.dumps([{"id": "dv_bad", "sheet": "s1", "range": "BAD!", "kind": "length", "max": 10}]),
+    ):
+        with pytest.raises(Problem):
+            apply("xlsx", kind="set", target="dv", value=bad_dv)
+
+    # Excel X27 charts
+    ch_valid = json.dumps(
+        [{"id": "ch1", "sheet": "s1", "type": "pie", "title": "费用占比", "range": "A2:B3", "w": 320, "h": 220}]
+    )
+    apply("xlsx", kind="set", target="charts", value=ch_valid)
+    assert store.read("xlsx", lambda *_: actors["owner"])["state"]["values"]["charts"] == ch_valid
+    with pytest.raises(Problem):
+        apply(
+            "xlsx",
+            kind="set",
+            target="charts",
+            value=json.dumps([{"id": "ch2", "sheet": "s1", "type": "radar", "title": "x", "range": "A1:B2"}]),
+        )
+
+    # Excel X20 names
+    nm_valid = json.dumps({"Items": "Sheet1!B2:B3", "TaxRate": "0.13"})
+    apply("xlsx", kind="set", target="names", value=nm_valid)
+    assert store.read("xlsx", lambda *_: actors["owner"])["state"]["values"]["names"] == nm_valid
+    with pytest.raises(Problem):
+        apply("xlsx", kind="set", target="names", value=json.dumps({"1BadName": "A1"}))
+
+    # PPT P13 table & P25 master
+    tbl_valid = json.dumps(
+        [
+            {
+                "id": "t1",
+                "kind": "table",
+                "x": 120,
+                "y": 150,
+                "w": 460,
+                "h": 160,
+                "fill": "#446995",
+                "color": "#1f2937",
+                "fontSize": 14,
+                "text": "",
+                "headerRow": True,
+                "rows": [["指标", "数值"], ["营收", "120"]],
+            }
+        ]
+    )
+    apply("pptx", kind="set", target="shapes:1", value=tbl_valid)
+    assert store.read("pptx", lambda *_: actors["owner"])["state"]["values"]["shapes:1"] == tbl_valid
+    for bad_shape in (
+        json.dumps([{"id": "t2", "kind": "table", "x": 10, "y": 10, "w": 200, "h": 100, "fill": "#446995", "text": "", "rows": []}]),
+        json.dumps([{"id": "t3", "kind": "table", "x": 10, "y": 10, "w": 200, "h": 100, "fill": "#446995", "text": "", "rows": [["a", "b"], ["c"]]}]),
+        json.dumps([{"id": "r1", "kind": "rect", "x": 10, "y": 10, "w": 100, "h": 60, "fill": "#446995", "text": "", "rows": [["a"]]}]),
+    ):
+        with pytest.raises(Problem):
+            apply("pptx", kind="set", target="shapes:1", value=bad_shape)
+
+    master_valid = json.dumps(
+        {"titleFont": "微软雅黑", "titleColor": "#1d4ed8", "accentColor": "#446995", "logoText": "核心办公"}
+    )
+    apply("pptx", kind="set", target="master", value=master_valid)
+    assert store.read("pptx", lambda *_: actors["owner"])["state"]["values"]["master"] == master_valid
+    with pytest.raises(Problem):
+        apply("pptx", kind="set", target="master", value=json.dumps({"titleColor": "javascript:alert(1)"}))
+    assert store.verify("xlsx") == 3
+    assert store.verify("pptx") == 2

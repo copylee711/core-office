@@ -618,6 +618,17 @@ nav {
 .formula input:last-of-type {
   flex: 1;
 }
+.formula .dv-select {
+  height: 18px;
+  border: 1px solid #3a8056;
+  border-radius: 3px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 11px;
+  padding: 0 4px;
+  margin-right: 4px;
+  cursor: pointer;
+}
 .grid {
   overflow: auto;
   flex: 1;
@@ -1060,14 +1071,19 @@ nav {
   flex-direction: column;
   gap: 8px;
 }
-.auxiliary .prop-panel label {
+.auxiliary .prop-panel > label,
+.auxiliary .prop-panel .prop-group > label,
+.auxiliary .prop-panel .prop-grid-2 > label,
+.auxiliary .prop-panel .prop-btns > label {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
 }
-.auxiliary .prop-panel select,
-.auxiliary .prop-panel input {
+.auxiliary .prop-panel > label > select,
+.auxiliary .prop-panel > label > input,
+.auxiliary .prop-panel .prop-group > label > select,
+.auxiliary .prop-panel .prop-group > label > input {
   width: 145px;
   flex: none;
 }
@@ -1245,6 +1261,51 @@ nav {
   opacity: 0.72;
   pointer-events: none;
 }
+.slide-master-logo {
+  position: absolute;
+  top: 16px;
+  right: 32px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.slide-shape.shape-table {
+  display: block;
+  background: #ffffff;
+  border-radius: 2px;
+  overflow: hidden;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+.ppt-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.ppt-table td {
+  border: 1px solid #cbd5e1;
+  padding: 2px 5px;
+  vertical-align: middle;
+}
+.ppt-table tr:nth-child(even):not(.ppt-table-header) td {
+  background: #f8fafc;
+}
+.ppt-table .ppt-table-cell {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  box-sizing: border-box;
+}
+.ppt-table tr.ppt-table-header .ppt-table-cell {
+  font-weight: 600;
+}
 .blank-screen {
   position: fixed;
   inset: 0;
@@ -1376,6 +1437,11 @@ main.dark-ui button:hover:enabled {
   display: flex;
   align-items: center;
 }
+.review .et-field,
+.review .tool-field,
+.review .color-field {
+  align-items: stretch;
+}
 .compose {
   padding: 0 8px;
   text-align: right;
@@ -1431,7 +1497,7 @@ main.dark-ui button:hover:enabled {
   padding: 0;
   justify-content: end;
 }
-.auxiliary section > * {
+.auxiliary > section > * {
   display: block;
   width: 100%;
 }

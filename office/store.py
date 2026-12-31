@@ -20,8 +20,8 @@ from . import word
 FORMATS = ("docx", "xlsx", "pptx")
 TARGETS = {
     "docx": r"body",
-    "xlsx": r"(?:(?:s[1-9]\d?!)?(?:[A-Z](?:[1-9]\d?|100)|colW:[A-Z]|rowH:(?:[1-9]\d?|100)|freeze)|sheets|cf)",
-    "pptx": r"(?:title|subtitle|notes|extra|layout|transition|anim|shapes|hidden|bg):(?:[1-9]\d?|100)|theme|slideOrder|footer",
+    "xlsx": r"(?:(?:s[1-9]\d?!)?(?:[A-Z](?:[1-9]\d?|100)|colW:[A-Z]|rowH:(?:[1-9]\d?|100)|freeze)|sheets|cf|dv|charts|names)",
+    "pptx": r"(?:title|subtitle|notes|extra|layout|transition|anim|shapes|hidden|bg):(?:[1-9]\d?|100)|theme|slideOrder|footer|master",
 }
 STYLES = {
     "bold": "1",
@@ -210,6 +210,116 @@ def validate(fmt, target, value, state):
                         "条件格式属性无效",
                     )
             return
+        if bare == "dv":
+            if value:
+                check(len(value) <= 32000, "数据验证规则过大")
+                try:
+                    rules = json.loads(value)
+                except ValueError as exc:
+                    raise Problem("数据验证规则无效") from exc
+                check(isinstance(rules, list) and len(rules) <= 30, "数据验证数量超出限制")
+                for rule in rules:
+                    check(
+                        isinstance(rule, dict)
+                        and set(rule) <= {"id", "sheet", "range", "kind", "options", "min", "max", "prompt"}
+                        and isinstance(rule.get("id"), str)
+                        and re.fullmatch(r"[\w-]{1,32}", rule["id"])
+                        and isinstance(rule.get("sheet", "s1"), str)
+                        and re.fullmatch(r"s[1-9]\d?", rule.get("sheet", "s1"))
+                        and isinstance(rule.get("range"), str)
+                        and re.fullmatch(
+                            r"[A-Z](?:[1-9]\d?|100)(?::[A-Z](?:[1-9]\d?|100))?",
+                            rule["range"],
+                        )
+                        and rule.get("kind") in ("list", "number", "length")
+                        and isinstance(rule.get("prompt", ""), str)
+                        and len(rule.get("prompt", "")) <= 200,
+                        "数据验证属性无效",
+                    )
+                    if rule["kind"] == "list":
+                        opts = rule.get("options")
+                        check(
+                            isinstance(opts, list)
+                            and 1 <= len(opts) <= 50
+                            and all(isinstance(o, str) and 0 < len(o) <= 80 for o in opts),
+                            "下拉选项无效",
+                        )
+                    else:
+                        mn = rule.get("min")
+                        mx = rule.get("max")
+                        check(mn is not None or mx is not None, "数值或长度范围无效")
+                        if mn is not None:
+                            check(
+                                isinstance(mn, (int, float)) and not isinstance(mn, bool),
+                                "最小值无效",
+                            )
+                        if mx is not None:
+                            check(
+                                isinstance(mx, (int, float)) and not isinstance(mx, bool),
+                                "最大值无效",
+                            )
+                        if mn is not None and mx is not None:
+                            check(mn <= mx, "最小值不能大于最大值")
+            return
+        if bare == "charts":
+            if value:
+                check(len(value) <= 32000, "图表数据过大")
+                try:
+                    charts = json.loads(value)
+                except ValueError as exc:
+                    raise Problem("图表数据无效") from exc
+                check(isinstance(charts, list) and len(charts) <= 8, "图表数量超出限制")
+                for ch in charts:
+                    check(
+                        isinstance(ch, dict)
+                        and set(ch) <= {"id", "sheet", "type", "title", "range", "x", "y", "w", "h"}
+                        and isinstance(ch.get("id"), str)
+                        and re.fullmatch(r"[\w-]{1,32}", ch["id"])
+                        and isinstance(ch.get("sheet", "s1"), str)
+                        and re.fullmatch(r"s[1-9]\d?", ch.get("sheet", "s1"))
+                        and ch.get("type") in ("bar", "line", "pie")
+                        and isinstance(ch.get("title", ""), str)
+                        and len(ch.get("title", "")) <= 80
+                        and isinstance(ch.get("range"), str)
+                        and 1 <= len(ch["range"].strip()) <= 60
+                        and all(
+                            k not in ch
+                            or (
+                                isinstance(ch[k], (int, float))
+                                and not isinstance(ch[k], bool)
+                                and 0 <= ch[k] <= 2000
+                            )
+                            for k in ("x", "y")
+                        )
+                        and all(
+                            k not in ch
+                            or (
+                                isinstance(ch[k], (int, float))
+                                and not isinstance(ch[k], bool)
+                                and 100 <= ch[k] <= 1200
+                            )
+                            for k in ("w", "h")
+                        ),
+                        "图表属性无效",
+                    )
+            return
+        if bare == "names":
+            if value:
+                check(len(value) <= 16000, "名称定义过大")
+                try:
+                    names = json.loads(value)
+                except ValueError as exc:
+                    raise Problem("名称定义无效") from exc
+                check(isinstance(names, dict) and len(names) <= 40, "自定义名称数量超出限制")
+                for k, v in names.items():
+                    check(
+                        isinstance(k, str)
+                        and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]{0,31}", k)
+                        and isinstance(v, str)
+                        and 1 <= len(v.strip()) <= 120,
+                        "名称定义属性无效",
+                    )
+            return
         if bare == "sheets":
             try:
                 items = json.loads(value)
@@ -279,6 +389,41 @@ def validate(fmt, target, value, state):
                     "页脚设置无效",
                 )
             return
+        elif obj == "master":
+            if value:
+                check(len(value) <= 4000, "母版设置过大")
+                try:
+                    info = json.loads(value)
+                except ValueError as exc:
+                    raise Problem("母版设置无效") from exc
+                check(
+                    isinstance(info, dict)
+                    and set(info)
+                    <= {
+                        "titleFont",
+                        "bodyFont",
+                        "titleColor",
+                        "bodyColor",
+                        "accentColor",
+                        "defaultBg",
+                        "logoText",
+                    }
+                    and all(
+                        k not in info or (isinstance(info[k], str) and len(info[k]) <= 40)
+                        for k in ("titleFont", "bodyFont")
+                    )
+                    and all(
+                        k not in info
+                        or (isinstance(info[k], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", info[k]))
+                        for k in ("titleColor", "bodyColor", "accentColor", "defaultBg")
+                    )
+                    and (
+                        "logoText" not in info
+                        or (isinstance(info["logoText"], str) and len(info["logoText"]) <= 60)
+                    ),
+                    "母版设置无效",
+                )
+            return
         elif obj.startswith("shapes:"):
             if value:
                 check(len(value) <= 350000, "图形数据过大")
@@ -306,6 +451,8 @@ def validate(fmt, target, value, state):
                             "rot",
                             "locked",
                             "groupId",
+                            "rows",
+                            "headerRow",
                         }
                         and isinstance(item.get("id"), str)
                         and re.fullmatch(r"[\w-]{1,32}", item["id"])
@@ -323,6 +470,7 @@ def validate(fmt, target, value, state):
                             "minus",
                             "textbox",
                             "image",
+                            "table",
                         )
                         and all(
                             isinstance(item.get(k), (int, float))
@@ -342,6 +490,7 @@ def validate(fmt, target, value, state):
                             r"#[0-9a-fA-F]{6}", item.get("color", "#ffffff")
                         )
                         and isinstance(item.get("fontSize", 16), (int, float))
+                        and not isinstance(item.get("fontSize", 16), bool)
                         and 8 <= item.get("fontSize", 16) <= 72
                         and isinstance(item.get("rot", 0), (int, float))
                         and not isinstance(item.get("rot", 0), bool)
@@ -367,6 +516,30 @@ def validate(fmt, target, value, state):
                                 r"data:image/(?:png|jpeg);base64,[a-zA-Z0-9+/]+=*", img
                             ),
                             "图片格式无效",
+                        )
+                    if item.get("kind") == "table":
+                        rows = item.get("rows")
+                        check(isinstance(rows, list) and 1 <= len(rows) <= 10, "表格行数无效")
+                        col_count = len(rows[0]) if isinstance(rows[0], list) else 0
+                        check(1 <= col_count <= 8, "表格列数无效")
+                        for row in rows:
+                            check(
+                                isinstance(row, list)
+                                and len(row) == col_count
+                                and all(
+                                    isinstance(cell, str) and len(cell) <= 200
+                                    for cell in row
+                                ),
+                                "表格单元格无效",
+                            )
+                        check(
+                            isinstance(item.get("headerRow", True), bool),
+                            "表格标题行设置无效",
+                        )
+                    else:
+                        check(
+                            "rows" not in item and "headerRow" not in item,
+                            "图形属性无效",
                         )
             return
         elif obj == "theme":

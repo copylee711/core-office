@@ -11,10 +11,11 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from lxml import etree
 from PIL import Image
 
 from office.demo import actors
-from office.pptx_io import read_pptx, write_pptx
+from office.pptx_io import NS_A, NS_P, NS_TBL_URI, read_pptx, write_pptx
 from office.store import Command, Problem, Store
 
 
@@ -205,6 +206,238 @@ class PptxIoTest(unittest.TestCase):
                         {"op": uuid.uuid4().hex, "kind": "set", "target": "shapes:1", "value": bad_shapes, "base": 1}
                     ),
                 )
+
+    def test_pptx_roundtrip_grouped_shapes_grpSp_and_scaled_nested_groups(self) -> None:
+        shapes = [
+            {
+                "id": "g_rect",
+                "kind": "rect",
+                "x": 80,
+                "y": 120,
+                "w": 140,
+                "h": 80,
+                "fill": "#446995",
+                "color": "#ffffff",
+                "fontSize": 16,
+                "text": "组内矩形",
+                "groupId": "grp_alpha",
+            },
+            {
+                "id": "solo_tb",
+                "kind": "textbox",
+                "x": 520,
+                "y": 100,
+                "w": 200,
+                "h": 60,
+                "fill": "",
+                "color": "#1f2937",
+                "fontSize": 18,
+                "text": "独立文本框",
+            },
+            {
+                "id": "g_circle",
+                "kind": "circle",
+                "x": 260,
+                "y": 160,
+                "w": 120,
+                "h": 100,
+                "fill": "#c43e1c",
+                "color": "#ffffff",
+                "fontSize": 16,
+                "text": "组内圆形",
+                "groupId": "grp_alpha",
+            },
+            {
+                "id": "g_img",
+                "kind": "image",
+                "x": 500,
+                "y": 240,
+                "w": 160,
+                "h": 110,
+                "fill": "",
+                "color": "#ffffff",
+                "fontSize": 16,
+                "text": "",
+                "img": _sample_png_data_uri(),
+                "groupId": "grp_beta",
+            },
+            {
+                "id": "g_star",
+                "kind": "star",
+                "x": 700,
+                "y": 260,
+                "w": 100,
+                "h": 100,
+                "fill": "#107c41",
+                "color": "#ffffff",
+                "fontSize": 15,
+                "text": "星",
+                "groupId": "grp_beta",
+            },
+        ]
+        raw = write_pptx(
+            {
+                "slides": "1",
+                "slideOrder": "[1]",
+                "title:1": "组合对象测试",
+                "shapes:1": json.dumps(shapes, ensure_ascii=False),
+            }
+        )
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            s1_xml = zf.read("ppt/slides/slide1.xml")
+        root = etree.fromstring(s1_xml)
+        grps = root.findall(f".//{{{NS_P}}}spTree/{{{NS_P}}}grpSp")
+        self.assertEqual(len(grps), 2)
+        grp_descrs = [
+            g.find(f"{{{NS_P}}}nvGrpSpPr/{{{NS_P}}}cNvPr").get("descr") for g in grps
+        ]
+        self.assertEqual(grp_descrs, ["core-group:grp_alpha", "core-group:grp_beta"])
+        # Verify group bounding box for grp_alpha: x=80..380 (w=300), y=120..260 (h=140)
+        xfrm0 = grps[0].find(f"{{{NS_P}}}grpSpPr/{{{NS_A}}}xfrm")
+        self.assertEqual(xfrm0.find(f"{{{NS_A}}}off").get("x"), str(80 * 9525))
+        self.assertEqual(xfrm0.find(f"{{{NS_A}}}off").get("y"), str(120 * 9525))
+        self.assertEqual(xfrm0.find(f"{{{NS_A}}}ext").get("cx"), str(300 * 9525))
+        self.assertEqual(xfrm0.find(f"{{{NS_A}}}ext").get("cy"), str(140 * 9525))
+
+        parsed, warnings = read_pptx(raw)
+        self.assertEqual(warnings, [])
+        out_shapes = {s["id"]: s for s in json.loads(parsed["shapes:1"])}
+        self.assertEqual(len(out_shapes), 5)
+        self.assertEqual(out_shapes["g_rect"]["groupId"], "grp_alpha")
+        self.assertEqual(out_shapes["g_circle"]["groupId"], "grp_alpha")
+        self.assertEqual(out_shapes["g_rect"]["x"], 80)
+        self.assertEqual(out_shapes["g_circle"]["x"], 260)
+        self.assertEqual(out_shapes["g_circle"]["y"], 160)
+        self.assertNotIn("groupId", out_shapes["solo_tb"])
+        self.assertEqual(out_shapes["g_img"]["groupId"], "grp_beta")
+        self.assertEqual(out_shapes["g_star"]["groupId"], "grp_beta")
+
+        # Mutate grp_alpha xfrm to simulate external PowerPoint scaling/translation (2x wide, shifted)
+        xfrm0.find(f"{{{NS_A}}}off").set("x", str(100 * 9525))
+        xfrm0.find(f"{{{NS_A}}}off").set("y", str(50 * 9525))
+        xfrm0.find(f"{{{NS_A}}}ext").set("cx", str(600 * 9525))
+        xfrm0.find(f"{{{NS_A}}}ext").set("cy", str(280 * 9525))
+        # chOff remains (80, 120) and chExt remains (300, 140) => scale 2x on x and y
+        # g_rect at local (80, 120, 140, 80) -> slide (100, 50, 280, 160)
+        # g_circle at local (260, 160, 120, 100) -> slide (100 + 180*2=460, 50 + 40*2=130, 240, 200)
+        mut_buf = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as zin, zipfile.ZipFile(mut_buf, "w") as zout:
+            for item in zin.infolist():
+                if item.filename == "ppt/slides/slide1.xml":
+                    zout.writestr(item, etree.tostring(root, encoding="UTF-8", xml_declaration=True))
+                else:
+                    zout.writestr(item, zin.read(item.filename))
+        scaled_parsed, _ = read_pptx(mut_buf.getvalue())
+        scaled_shapes = {s["id"]: s for s in json.loads(scaled_parsed["shapes:1"])}
+        self.assertEqual((scaled_shapes["g_rect"]["x"], scaled_shapes["g_rect"]["y"]), (100, 50))
+        self.assertEqual((scaled_shapes["g_rect"]["w"], scaled_shapes["g_rect"]["h"]), (280, 160))
+        self.assertEqual((scaled_shapes["g_circle"]["x"], scaled_shapes["g_circle"]["y"]), (460, 130))
+        self.assertEqual((scaled_shapes["g_circle"]["w"], scaled_shapes["g_circle"]["h"]), (240, 200))
+
+    def test_pptx_roundtrip_slide_table_graphicFrame(self) -> None:
+        shapes = [
+            {
+                "id": "tbl1",
+                "kind": "table",
+                "x": 80,
+                "y": 140,
+                "w": 480,
+                "h": 180,
+                "fill": "#1e4e79",
+                "color": "#1f2937",
+                "fontSize": 14,
+                "text": "",
+                "headerRow": True,
+                "rows": [
+                    ["指标", "Q1", "Q2"],
+                    ["收入", "120万", "158万"],
+                    ["毛利率", "42%", "45%"],
+                ],
+            },
+            {
+                "id": "tbl2",
+                "kind": "table",
+                "x": 600,
+                "y": 140,
+                "w": 280,
+                "h": 120,
+                "fill": "#107c41",
+                "color": "#334155",
+                "fontSize": 13,
+                "text": "",
+                "headerRow": False,
+                "locked": True,
+                "rows": [
+                    ["甲", "乙"],
+                    ["1", "2"],
+                ],
+            },
+        ]
+        raw = write_pptx(
+            {
+                "slides": "1",
+                "slideOrder": "[1]",
+                "title:1": "表格演示",
+                "shapes:1": json.dumps(shapes, ensure_ascii=False),
+            }
+        )
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            s1_xml = zf.read("ppt/slides/slide1.xml").decode("utf-8")
+        self.assertIn("<p:graphicFrame>", s1_xml)
+        self.assertIn(NS_TBL_URI, s1_xml)
+        self.assertIn("<a:tbl>", s1_xml)
+        self.assertIn('firstRow="1"', s1_xml)
+        self.assertIn('firstRow="0"', s1_xml)
+        self.assertIn('val="1E4E79"', s1_xml)
+        self.assertIn("毛利率", s1_xml)
+
+        parsed, warnings = read_pptx(raw)
+        self.assertEqual(warnings, [])
+        out_shapes = json.loads(parsed["shapes:1"])
+        self.assertEqual(len(out_shapes), 2)
+        t1, t2 = out_shapes[0], out_shapes[1]
+        self.assertEqual(t1["kind"], "table")
+        self.assertEqual((t1["x"], t1["y"], t1["w"], t1["h"]), (80, 140, 480, 180))
+        self.assertTrue(t1["headerRow"])
+        self.assertEqual(t1["fill"], "#1e4e79")
+        self.assertEqual(
+            t1["rows"],
+            [["指标", "Q1", "Q2"], ["收入", "120万", "158万"], ["毛利率", "42%", "45%"]],
+        )
+        self.assertEqual(t2["kind"], "table")
+        self.assertFalse(t2["headerRow"])
+        self.assertTrue(t2["locked"])
+        self.assertEqual(t2["fill"], "#107c41")
+        self.assertEqual(t2["rows"], [["甲", "乙"], ["1", "2"]])
+
+    def test_pptx_roundtrip_slide_master_metadata_and_theme(self) -> None:
+        master = {
+            "titleFont": "微软雅黑",
+            "bodyFont": "等线",
+            "titleColor": "#1d4ed8",
+            "bodyColor": "#334155",
+            "accentColor": "#c43e1c",
+            "defaultBg": "#f8fafc",
+            "logoText": "核心办公 · 研发中心",
+        }
+        raw = write_pptx(
+            {
+                "slides": "1",
+                "slideOrder": "[1]",
+                "title:1": "母版测试页",
+                "master": json.dumps(master, ensure_ascii=False),
+            }
+        )
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            theme_xml = zf.read("ppt/theme/theme1.xml").decode("utf-8")
+            custom_xml = zf.read("docProps/custom.xml").decode("utf-8")
+        self.assertIn('<a:accent1><a:srgbClr val="C43E1C"/></a:accent1>', theme_xml)
+        self.assertIn("核心办公 · 研发中心", custom_xml)
+
+        parsed, warnings = read_pptx(raw)
+        self.assertEqual(warnings, [])
+        self.assertIn("master", parsed)
+        self.assertEqual(json.loads(parsed["master"]), master)
 
 
 if __name__ == "__main__":
