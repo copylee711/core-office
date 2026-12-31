@@ -20,7 +20,7 @@ from . import word
 FORMATS = ("docx", "xlsx", "pptx")
 TARGETS = {
     "docx": r"body",
-    "xlsx": r"(?:(?:s[1-9]\d?!)?(?:[A-Z](?:[1-9]\d?|100)|colW:[A-Z]|rowH:(?:[1-9]\d?|100))|sheets|cf)",
+    "xlsx": r"(?:(?:s[1-9]\d?!)?(?:[A-Z](?:[1-9]\d?|100)|colW:[A-Z]|rowH:(?:[1-9]\d?|100)|freeze)|sheets|cf)",
     "pptx": r"(?:title|subtitle|notes|extra|layout|transition|anim|shapes|hidden|bg):(?:[1-9]\d?|100)|theme|slideOrder|footer",
 }
 STYLES = {
@@ -178,6 +178,12 @@ def validate(fmt, target, value, state):
             check(
                 not value or (value.isdigit() and 18 <= int(value) <= 200), "行高无效"
             )
+            return
+        if bare == "freeze":
+            if value:
+                check(re.fullmatch(r"\d{1,2},\d{1,2}", value), "冻结窗格参数无效")
+                fr, fc = map(int, value.split(","))
+                check(0 <= fr <= 99 and 0 <= fc <= 25, "冻结窗格范围无效")
             return
         if bare == "cf":
             if value:

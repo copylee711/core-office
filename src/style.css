@@ -965,9 +965,27 @@ nav {
 .grid.freeze-top .frozen-row td,
 .grid.freeze-top .frozen-row th {
   position: sticky;
-  top: 19px;
+  top: var(--freeze-top, 19px);
+  z-index: 3;
+  background: #f7faf8;
+}
+.grid.freeze-top .frozen-row-edge td,
+.grid.freeze-top .frozen-row-edge th {
+  box-shadow: inset 0 -2px 0 #1f6f43;
+}
+.grid.freeze-top .frozen-col {
+  position: sticky;
   z-index: 2;
   background: #f7faf8;
+}
+.grid.freeze-top .frozen-row .frozen-col {
+  z-index: 4;
+}
+.grid.freeze-top .frozen-col-edge {
+  box-shadow: inset -2px 0 0 #1f6f43;
+}
+.grid.freeze-top .frozen-row-edge .frozen-col-edge {
+  box-shadow: inset 0 -2px 0 #1f6f43, inset -2px 0 0 #1f6f43;
 }
 .slide {
   position: relative;

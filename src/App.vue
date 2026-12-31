@@ -101,6 +101,7 @@ import {
   undoable,
   redoable,
   drafts,
+  fileMessage,
 } from './session'
 import Review from './Review.vue'
 import Word from './Word.vue'
@@ -201,6 +202,8 @@ const liveColW = ref<Record<string, number>>({})
 
 // PowerPoint interactive shapes, inline edit, image upload & resize
 const pptImageInput = ref<HTMLInputElement>(),
+  xlsxImportInput = ref<HTMLInputElement>(),
+  pptxImportInput = ref<HTMLInputElement>(),
   selectedShapeId = ref(''),
   editingShapeId = ref(''),
   animReplay = ref(0)
@@ -996,6 +999,18 @@ const matches = computed(() => {
       if (!readonly.value) add('导入 DOCX', () => word.run('import'))
       add('导出 DOCX', () => word.run('export'))
     }
+    if (sheet.value) {
+      if (!readonly.value) add('导入 XLSX', () => action('导入XLSX'))
+      add('导出 XLSX', () => action('导出XLSX'))
+      add('冻结窗格（按当前选区）', () => action('freezePanes'))
+      add('冻结首行', () => action('freezeTopRow'))
+      add('冻结首列', () => action('freezeFirstCol'))
+      add('取消冻结窗格', () => action('unfreeze'))
+    }
+    if (ppt.value) {
+      if (!readonly.value) add('导入 PPTX', () => action('导入PPTX'))
+      add('导出 PPTX', () => action('导出PPTX'))
+    }
   }
   if (fmt.value === 'docx') {
     add('页面属性 · 页边距、页眉和页脚', () => (panel.value = '页面属性'))
@@ -1043,12 +1058,38 @@ const proofIssues = computed<ProofIssue[]>(() => {
   }
   return out
 })
+const freezeSpec = computed(() => {
+  if (!sheet.value) return { rows: 0, cols: 0 }
+  const raw = get(sk('freeze'))
+  if (raw && /^\d{1,2},\d{1,2}$/.test(raw)) {
+    const [r, c] = raw.split(',').map(Number)
+    return { rows: r, cols: c }
+  }
+  return freezeTop.value ? { rows: 1, cols: 0 } : { rows: 0, cols: 0 }
+})
+const frozenColOffsets = computed(() => {
+  const out: Record<string, number> = {}
+  let left = showHeaders.value ? 36 : 0
+  for (let i = 0; i < freezeSpec.value.cols && i < columns.length; i++) {
+    out[columns[i]] = left
+    left += colWidthPx(columns[i])
+  }
+  return out
+})
 const excelState = computed(() => ({
   filterOpen: filterOpen.value,
   nonEmptyOnly: nonEmptyOnly.value,
   gridlines: showGridlines.value,
   headers: showHeaders.value,
-  freezeTop: freezeTop.value,
+  freezeTop: freezeSpec.value.rows > 0 || freezeSpec.value.cols > 0,
+  freezeLabel:
+    freezeSpec.value.rows > 0 && freezeSpec.value.cols > 0
+      ? `冻结 ${freezeSpec.value.rows}行${freezeSpec.value.cols}列`
+      : freezeSpec.value.rows > 0
+        ? `冻结前 ${freezeSpec.value.rows} 行`
+        : freezeSpec.value.cols > 0
+          ? `冻结前 ${freezeSpec.value.cols} 列`
+          : '冻结窗格',
   merged: isSelectedMerged.value,
   painter: Boolean(excelPainter.value),
   showFormulas: showFormulas.value,
@@ -1887,7 +1928,36 @@ async function action(k: string, arg = '') {
     return
   }
   if (k === 'toggleFreeze' && sheet.value) {
-    freezeTop.value = !freezeTop.value
+    setValue(sk('freeze'), freezeSpec.value.rows > 0 || freezeSpec.value.cols > 0 ? '' : '1,0')
+    return
+  }
+  if (k === 'freezePanes' && sheet.value) {
+    const parsed = parseCell(selectedBare.value)
+    if (!parsed) return
+    const [ci, r] = parsed
+    const fr = Math.max(0, r - 1)
+    const fc = Math.max(0, ci)
+    setValue(sk('freeze'), fr === 0 && fc === 0 ? '1,0' : `${fr},${fc}`)
+    return
+  }
+  if (k === 'freezeTopRow' && sheet.value) {
+    setValue(sk('freeze'), '1,0')
+    return
+  }
+  if (k === 'freezeFirstCol' && sheet.value) {
+    setValue(sk('freeze'), '0,1')
+    return
+  }
+  if (k === 'unfreeze' && sheet.value) {
+    setValue(sk('freeze'), '')
+    return
+  }
+  if (k === '导出XLSX' && sheet.value) {
+    fileMessage('save')
+    return
+  }
+  if (k === '导入XLSX' && sheet.value) {
+    xlsxImportInput.value?.click()
     return
   }
   if (k === 'tableStyle' && sheet.value) return applyTableStyle()
@@ -2122,7 +2192,77 @@ const movePointer = (e: PointerEvent) => {
   moveColResize(e)
   moveShapeDrag(e)
 }
+function handleOfficeFile(event: Event) {
+  const m = (event as CustomEvent).detail
+  if (!sheet.value && !ppt.value) return
+  if (m.type === 'fileError') {
+    error.value = m.message
+    return
+  }
+  if (m.type === 'download' && (m.ext === 'xlsx' || m.ext === 'pptx')) {
+    const bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0))
+    const mime =
+      m.ext === 'xlsx'
+        ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        : 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    const a = document.createElement('a')
+    a.download = (m.name || 'Untitled').replace(/\.(xlsx|pptx)$/i, '') + '.' + m.ext
+    a.href = URL.createObjectURL(new Blob([bytes], { type: mime }))
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+    return
+  }
+  if (m.type === 'xlsxPreview' && sheet.value && !readonly.value) {
+    const imported = (m.values || {}) as Record<string, string>
+    const ops: { target: string; value: string }[] = []
+    for (const [k, v] of Object.entries(imported)) {
+      if (k !== 'name' && typeof v === 'string') ops.push({ target: k, value: v })
+    }
+    if (ops.length) {
+      for (let i = 0; i < ops.length; i += 240) {
+        batchValues(ops.slice(i, i + 240), '导入 XLSX')
+      }
+      activeSheet.value = 's1'
+    }
+    if (m.warnings?.length) error.value = m.warnings.join('；')
+  }
+  if (m.type === 'pptxPreview' && ppt.value && !readonly.value) {
+    const imported = (m.values || {}) as Record<string, string>
+    const targetSlides = Math.max(1, Number(imported.slides || 1))
+    let curSlides = Number(get('slides') || 1)
+    while (curSlides < targetSlides) {
+      curSlides++
+      setValue('slides', String(curSlides))
+    }
+    const ops: { target: string; value: string }[] = []
+    for (const [k, v] of Object.entries(imported)) {
+      if (k !== 'name' && k !== 'slides' && typeof v === 'string') ops.push({ target: k, value: v })
+    }
+    if (ops.length) {
+      for (let i = 0; i < ops.length; i += 240) {
+        batchValues(ops.slice(i, i + 240), '导入 PPTX')
+      }
+    }
+    if (m.warnings?.length) error.value = m.warnings.join('；')
+  }
+}
+function uploadOfficeBinary(el: HTMLInputElement) {
+  const file = el.files?.[0]
+  el.value = ''
+  if (!file) return
+  if (file.size > 6000000) {
+    error.value = '文件超过 6 MB，原稿未修改'
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    const data = String(reader.result || '').split(',')[1] || ''
+    if (data) fileMessage('open', data)
+  }
+  reader.readAsDataURL(file)
+}
 onMounted(() => {
+  window.addEventListener('word-file', handleOfficeFile)
   window.addEventListener('resize', resizeRibbon)
   window.addEventListener('resize', updateTabIndicator)
   window.addEventListener('pointerdown', closeLayout)
@@ -2134,6 +2274,7 @@ onMounted(() => {
   document.addEventListener('fullscreenchange', fullscreen)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('word-file', handleOfficeFile)
   observer.disconnect()
   window.removeEventListener('resize', resizeRibbon)
   window.removeEventListener('pointerdown', closeLayout)
@@ -2447,6 +2588,22 @@ const rightRailButtons = computed(() =>
         >
           <FolderOpen /><span>导入 DOCX</span>
         </button>
+        <button
+          v-if="sheet"
+          role="menuitem"
+          :disabled="readonly || !!pending"
+          @click="((fileMenuOpen = false), action('导入XLSX'))"
+        >
+          <FolderOpen /><span>导入 XLSX</span>
+        </button>
+        <button
+          v-if="ppt"
+          role="menuitem"
+          :disabled="readonly || !!pending"
+          @click="((fileMenuOpen = false), action('导入PPTX'))"
+        >
+          <FolderOpen /><span>导入 PPTX</span>
+        </button>
         <hr />
         <button role="menuitem" @click="((fileMenuOpen = false), (panel = '成员'))">
           <Share2 /><span>共享与成员</span>
@@ -2458,6 +2615,22 @@ const rightRailButtons = computed(() =>
           @click="((fileMenuOpen = false), word.run('export'))"
         >
           <FileDown /><span>导出 DOCX</span>
+        </button>
+        <button
+          v-if="sheet"
+          role="menuitem"
+          :disabled="actor.role === 'view' || !!pending"
+          @click="((fileMenuOpen = false), action('导出XLSX'))"
+        >
+          <FileDown /><span>导出 XLSX</span>
+        </button>
+        <button
+          v-if="ppt"
+          role="menuitem"
+          :disabled="actor.role === 'view' || !!pending"
+          @click="((fileMenuOpen = false), action('导出PPTX'))"
+        >
+          <FileDown /><span>导出 PPTX</span>
         </button>
         <button
           v-if="fmt === 'docx'"
@@ -2838,24 +3011,49 @@ const rightRailButtons = computed(() =>
           <button @click="((filterQuery = ''), (nonEmptyOnly = false))">清除</button>
           <button @click="filterOpen = false"><X /></button>
         </div>
+        <input
+          ref="xlsxImportInput"
+          hidden
+          type="file"
+          accept=".xlsx"
+          @change="uploadOfficeBinary($event.target as HTMLInputElement)"
+        />
+        <input
+          ref="pptxImportInput"
+          hidden
+          type="file"
+          accept=".pptx"
+          @change="uploadOfficeBinary($event.target as HTMLInputElement)"
+        />
         <div
           class="grid"
           ref="scroll"
-          :class="{ 'no-gridlines': !showGridlines, 'no-headers': !showHeaders, 'freeze-top': freezeTop }"
+          :class="{
+            'no-gridlines': !showGridlines,
+            'no-headers': !showHeaders,
+            'freeze-top': freezeSpec.rows > 0 || freezeSpec.cols > 0,
+          }"
+          :data-freeze-rows="freezeSpec.rows"
+          :data-freeze-cols="freezeSpec.cols"
           :style="{ zoom: factor }"
         >
           <table>
             <thead v-if="showHeaders">
               <tr>
-                <th>◢</th>
+                <th class="corner-hdr">◢</th>
                 <th
-                  v-for="c in columns"
+                  v-for="(c, ci) in columns"
                   :style="{
                     width: colWidthPx(c) + 'px',
                     minWidth: colWidthPx(c) + 'px',
                     maxWidth: colWidthPx(c) + 'px',
+                    ...(ci < freezeSpec.cols ? { left: frozenColOffsets[c] + 'px' } : {}),
                   }"
-                  :class="{ marked: selectedBare[0] === c }"
+                  :class="{
+                    marked: selectedBare[0] === c,
+                    'frozen-col': ci < freezeSpec.cols,
+                    'frozen-col-edge': freezeSpec.cols > 0 && ci === freezeSpec.cols - 1,
+                  }"
                   @contextmenu.prevent="openColMenu($event, c)"
                 >
                   {{ c }}
@@ -2864,15 +3062,23 @@ const rightRailButtons = computed(() =>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="r in visibleRows" :key="r" :class="{ 'frozen-row': freezeTop && r === 1 }">
+              <tr
+                v-for="r in visibleRows"
+                :key="r"
+                :class="{
+                  'frozen-row': r <= freezeSpec.rows,
+                  'frozen-row-edge': freezeSpec.rows > 0 && r === freezeSpec.rows,
+                }"
+                :style="r <= freezeSpec.rows ? { '--freeze-top': (19 + (r - 1) * 26) + 'px' } : undefined"
+              >
                 <th
                   v-if="showHeaders"
-                  :class="{ marked: selectedBare.slice(1) === String(r) }"
+                  :class="{ marked: selectedBare.slice(1) === String(r), 'frozen-row-hdr': freezeSpec.cols > 0 }"
                   @contextmenu.prevent="openRowMenu($event, r)"
                 >
                   {{ r }}
                 </th>
-                <template v-for="c in columns" :key="c">
+                <template v-for="(c, ci) in columns" :key="c">
                   <td
                     v-if="!mergeInfo.hidden.has(sk(c + r))"
                     :id="c + r"
@@ -2889,8 +3095,13 @@ const rightRailButtons = computed(() =>
                       wrapped: get(sk(c + r) + '@wrap') === '1',
                       bordered: get(sk(c + r) + '@border') === '1',
                       'has-comment': commentedCells.has(sk(c + r)),
+                      'frozen-col': ci < freezeSpec.cols,
+                      'frozen-col-edge': freezeSpec.cols > 0 && ci === freezeSpec.cols - 1,
                     }"
-                    :style="style(sk(c + r))"
+                    :style="{
+                      ...style(sk(c + r)),
+                      ...(ci < freezeSpec.cols ? { left: frozenColOffsets[c] + 'px' } : {}),
+                    }"
                     @mousedown="
                       editingCell === sk(c + r) ||
                       ((draggingRange = true), selectCell(c + r, $event.shiftKey))

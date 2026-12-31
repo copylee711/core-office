@@ -118,6 +118,7 @@ const ribbonProps = defineProps<{
     gridlines: boolean
     headers: boolean
     freezeTop: boolean
+    freezeLabel?: string
     merged: boolean
     painter: boolean
     showFormulas?: boolean
@@ -829,9 +830,17 @@ function stepDecimal(delta: number) {
           <FileDown />导出纯文本
         </button></template
       >
-      <button v-if="sheet && actor.role !== 'view'" class="cmd" @click="emit('action', '导出CSV')">
-        <FileDown />导出 CSV
-      </button>
+      <template v-if="sheet && actor.role !== 'view'">
+        <button class="cmd" :disabled="!active || !!pending" @click="emit('action', '导入XLSX')">
+          <FolderOpen />导入 XLSX
+        </button>
+        <button class="cmd" :disabled="!!pending" @click="emit('action', '导出XLSX')">
+          <FileDown />导出 XLSX
+        </button>
+        <button class="cmd" @click="emit('action', '导出CSV')">
+          <FileDown />导出 CSV
+        </button>
+      </template>
       <button class="cmd" @click="emit('action', '打印')"><Printer />打印 / PDF</button>
       <button v-if="actor.role !== 'view'" class="cmd" @click="emit('action', '下载')">
         <FileDown />导出草稿 JSON
@@ -1107,8 +1116,8 @@ function stepDecimal(delta: number) {
         <button class="cmd" :class="{ on: excelState?.headers }" @click="emit('action', 'toggleHeaders')">
           <Eye />行列标题
         </button>
-        <button class="cmd" :class="{ on: excelState?.freezeTop }" @click="emit('action', 'toggleFreeze')">
-          <Lock />冻结首行
+        <button class="cmd" :class="{ on: excelState?.freezeTop }" @click="toggleMenu('freezePanes', $event)">
+          <Lock />{{ excelState?.freezeLabel || '冻结窗格' }}<ChevronDown />
         </button>
         <button class="cmd" @click="emit('action', '打印')"><Printer />打印表格</button>
       </template>
@@ -1676,6 +1685,14 @@ function stepDecimal(delta: number) {
       <small v-if="!validTable" role="alert">请输入范围内的整数</small>
       <footer><button type="button" @click="menu = 'tableSize'">返回</button><button class="primary" :disabled="!active || !validTable">插入</button></footer>
     </form>
+    <div v-else-if="menu === 'freezePanes'" class="pop pop-menu" :style="popStyle">
+      <div class="pop-title">冻结窗格</div>
+      <button :disabled="!active" @click="(emit('action', 'freezePanes'), (menu = ''))">按当前选区冻结窗格</button>
+      <button :disabled="!active" @click="(emit('action', 'freezeTopRow'), (menu = ''))">冻结首行</button>
+      <button :disabled="!active" @click="(emit('action', 'freezeFirstCol'), (menu = ''))">冻结首列</button>
+      <hr />
+      <button :disabled="!active || !excelState?.freezeTop" @click="(emit('action', 'unfreeze'), (menu = ''))">取消冻结窗格</button>
+    </div>
     <div v-else-if="menu === 'layout'" class="pop" :style="popStyle">
       <button v-for="[label, code] in pptLayouts" @click="(emit('action', 'layout', code), (menu = ''))">
         <Palette />{{ label }}

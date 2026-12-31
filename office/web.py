@@ -17,7 +17,7 @@ from lxml.etree import XMLSyntaxError
 from PIL import Image
 from pydantic import ValidationError
 
-from . import docx_io, word
+from . import docx_io, word, xlsx_io
 from .store import Actor, Command, Problem, Store, check, digest
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
@@ -139,9 +139,48 @@ def mount(app, store, identity, allow_origin):
                     try:
                         snap = await asyncio.to_thread(store.read, doc, authorized, seq)
                         check(
-                            snap["fmt"] == "docx" and peer.actor.role != "view",
+                            snap["fmt"] in ("docx", "xlsx")
+                            and peer.actor.role != "view",
                             "无权操作",
                         )
+                        if snap["fmt"] == "xlsx":
+                            s = snap["state"]
+                            vals = s["values"]
+                            if msg["file"] == "save":
+                                data = await asyncio.to_thread(
+                                    xlsx_io.write_xlsx, vals
+                                )
+                                await ws.send_json(
+                                    {
+                                        "type": "download",
+                                        "original": False,
+                                        "name": vals["name"],
+                                        "ext": "xlsx",
+                                        "data": base64.b64encode(data).decode(),
+                                        "rev": s["content"],
+                                    }
+                                )
+                            elif msg["file"] == "open":
+                                if not isinstance(msg.get("data"), str):
+                                    raise ValueError("文档数据无效")
+                                raw_file = base64.b64decode(
+                                    msg["data"], validate=True
+                                )
+                                parsed_vals, warnings = await asyncio.to_thread(
+                                    xlsx_io.read_xlsx, raw_file
+                                )
+                                await ws.send_json(
+                                    {
+                                        "type": "xlsxPreview",
+                                        "values": parsed_vals,
+                                        "warnings": warnings,
+                                        "base": s["content"],
+                                        "epoch": s["epoch"],
+                                    }
+                                )
+                            else:
+                                raise ValueError("文档操作不支持")
+                            continue
                         if msg["file"] == "open":
                             if not isinstance(msg.get("data"), str):
                                 raise ValueError("文档数据无效")

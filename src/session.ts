@@ -224,7 +224,7 @@ function connect() {
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data)
     if (m.members) members.value = m.members
-    if (['preview', 'download', 'fileError'].includes(m.type)) {
+    if (['preview', 'xlsxPreview', 'pptxPreview', 'download', 'fileError'].includes(m.type)) {
       transferring.value = false
       window.dispatchEvent(new CustomEvent('word-file', { detail: m }))
       return
