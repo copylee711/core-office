@@ -37,6 +37,7 @@ PAGE_OPT = {
     "colGap",
     "colRule",
     "tabStop",
+    "sections",
 }
 PARA = {
     "anchor": r"[A-Za-z][A-Za-z0-9_]{0,35}",
@@ -51,6 +52,7 @@ PARA = {
     "listStart": r"[1-9]\d{0,3}",
     "break": "1",
     "colBreak": "1",
+    "secBreak": "nextPage|continuous",
     "keepNext": "1|0",
     "keepLines": "1|0",
     "widow": "1|0",
@@ -124,6 +126,7 @@ LABELS = {
     "listStart": "编号起始值",
     "break": "分页",
     "colBreak": "分栏符",
+    "secBreak": "分节符",
     "keepNext": "与下段同页",
     "keepLines": "段中不分页",
     "widow": "孤行控制",
@@ -310,6 +313,66 @@ def validate(model):
                 require(v in ("", "1"))
             elif k == "tabStop":
                 require(re.fullmatch(r"\d{2,3}", v) and 16 <= int(v) <= 240)
+            elif k == "sections":
+                try:
+                    sec_list = json.loads(v)
+                except (ValueError, RecursionError):
+                    raise ValueError("分节设置格式无效") from None
+                require(isinstance(sec_list, list) and len(sec_list) <= 20)
+                allowed_sec = {
+                    "w",
+                    "h",
+                    "cols",
+                    "colGap",
+                    "colRule",
+                    "linkHeader",
+                    "header",
+                    "footer",
+                    "pageFormat",
+                    "pageStart",
+                    "pageNum",
+                }
+                for sec in sec_list:
+                    require(isinstance(sec, dict) and set(sec) <= allowed_sec)
+                    for sk, sv in sec.items():
+                        if sk in ("w", "h"):
+                            require(type(sv) is int and 360 <= sv <= 2400)
+                        else:
+                            require(
+                                isinstance(sv, str)
+                                and not re.search(r"[\x00-\x1f]", sv)
+                            )
+                            if sk == "cols":
+                                require(sv in ("", "1", "2", "3", "left", "right"))
+                            elif sk == "colGap":
+                                require(
+                                    not sv
+                                    or (
+                                        re.fullmatch(r"\d{2,3}", sv)
+                                        and 12 <= int(sv) <= 120
+                                    )
+                                )
+                            elif sk in ("colRule", "linkHeader"):
+                                require(sv in ("", "0", "1"))
+                            elif sk in ("header", "footer"):
+                                require(len(sv) <= 200)
+                            elif sk == "pageFormat":
+                                require(not sv or sv in PAGE_FORMATS or sv == "decimal")
+                            elif sk == "pageStart":
+                                require(
+                                    not sv
+                                    or (
+                                        re.fullmatch(r"[1-9][0-9]{0,4}", sv)
+                                        and int(sv) <= 32767
+                                    )
+                                )
+                            elif sk == "pageNum":
+                                require(
+                                    not sv
+                                    or re.fullmatch(
+                                        r"(top|bottom)-(left|center|right)", sv
+                                    )
+                                )
     require(
         pg["w"] - pg["left"] - pg["right"] >= 200
         and pg["h"] - pg["top"] - pg["bottom"] >= 240
@@ -356,7 +419,7 @@ def validate(model):
             require(p["anchor"] not in targets)
             targets.add(p["anchor"])
         if p.get("cell"):
-            require("colBreak" not in p)
+            require("colBreak" not in p and "secBreak" not in p)
             n, total = map(int, p["cell"].split("/"))
             require(n == col + 1 and n <= total <= 16 and (not col or cols == total))
             if n == 1:

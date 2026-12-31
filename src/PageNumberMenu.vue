@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
 import { Settings, Trash2 } from '@lucide/vue'
-import { formats, positions, pageLabel } from './pageNumbers'
+import { formats, positions, pageLabel, parseSections } from './pageNumbers'
 import { word } from './word'
 import { readonly } from './session'
 
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const page = word.layout
-const format = ref(page.pageFormat || 'decimal')
-const customStart = ref(!!page.pageStart)
-const start = ref(Number(page.pageStart || 1))
+const secOwn = word.sectionIndex > 0 ? parseSections(page)[word.sectionIndex - 1] || {} : null
+const format = ref((secOwn ? secOwn.pageFormat : page.pageFormat) || 'decimal')
+const customStart = ref(Boolean(secOwn ? secOwn.pageStart : page.pageStart))
+const start = ref(Number((secOwn ? secOwn.pageStart : page.pageStart) || 1))
 const total = ref(!!page.pageTotal)
 const startValue = computed(() => (customStart.value ? String(start.value) : ''))
 const changed = computed(() => page !== word.layout || readonly.value)
@@ -98,7 +99,13 @@ function manage() {
               word.pages,
             )
           }}
-          · {{ page.pageNum ? '当前仅支持单节，续前节从 1 开始' : '确定后插入页底居中页码' }}</small
+          · {{
+            word.sectionCount > 1
+              ? `当前为第 ${word.sectionIndex + 1} 节（共 ${word.sectionCount} 节），可独立设置续前节或起始页码`
+              : page.pageNum
+                ? '单节文档续前节从 1 开始'
+                : '确定后插入页底居中页码'
+          }}</small
         >
         <footer>
           <button type="submit" :disabled="invalid || changed">确定</button

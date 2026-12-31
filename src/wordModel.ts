@@ -27,6 +27,7 @@ export type Layout = Partial<Record<'h1'|'h2'|'h3'|'h4'|'h5'|'h6',string>> & {
   colGap?: string
   colRule?: string
   tabStop?: string
+  sections?: string
 }
 export type WordModel = { page: Layout; blocks: Block[] }
 // Symmetric presets in CSS pixels at 96 dpi. Existing documents keep their stored layout.
@@ -59,6 +60,7 @@ const paraAttrs = [
   'listStart',
   'break',
   'colBreak',
+  'secBreak',
   'keepNext',
   'keepLines',
   'widow',
@@ -91,6 +93,7 @@ const paraValue: Record<string, RegExp> = {
   listStart: /^[1-9]\d{0,3}$/,
   break: /^1$/,
   colBreak: /^1$/,
+  secBreak: /^(nextPage|continuous)$/,
   keepNext: /^[01]$/,
   keepLines: /^[01]$/,
   widow: /^[01]$/,
@@ -197,6 +200,7 @@ const paragraph: NodeSpec = {
           a.listStyle ? 'ls-' + a.listStyle : '',
           a.break ? 'manual-break' : '',
           a.colBreak ? 'col-break' : '',
+          a.secBreak ? 'sec-break sec-break-' + a.secBreak : '',
           a.border ? 'bdr-' + a.border : '',
         ]
           .filter(Boolean)
@@ -479,7 +483,7 @@ export function toModel(doc: PMNode, page: Layout): WordModel {
     left: page.left,
     right: page.right,
   }
-  for (const k of ['h1','h2','h3','h4','h5','h6','header', 'footer', 'diffFirst', 'diffOddEven', 'headerFirst', 'footerFirst', 'headerEven', 'footerEven', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols', 'colGap', 'colRule', 'tabStop'] as const)
+  for (const k of ['h1','h2','h3','h4','h5','h6','header', 'footer', 'diffFirst', 'diffOddEven', 'headerFirst', 'footerFirst', 'headerEven', 'footerEven', 'pageNum', 'pageTotal', 'pageFormat', 'pageStart', 'watermark', 'bg', 'cols', 'colGap', 'colRule', 'tabStop', 'sections'] as const)
     if (page[k]) pg[k] = page[k]
   return { blocks, page: pg }
 }

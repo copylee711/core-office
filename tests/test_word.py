@@ -1313,3 +1313,77 @@ def test_tof_bookmarks_and_native_comments_roundtrip():
                 ],
             }
         )
+
+
+def test_multi_section_breaks_headers_and_page_numbers_roundtrip():
+    sec_list = [
+        {
+            "w": 1123,
+            "h": 794,
+            "cols": "2",
+            "colRule": "1",
+            "linkHeader": "0",
+            "header": "第二节独立横向页眉",
+            "footer": "第二节独立页脚",
+            "pageFormat": "decimal",
+            "pageStart": "1",
+        },
+        {
+            "cols": "1",
+            "linkHeader": "1",
+        },
+    ]
+    model = {
+        "page": {
+            **word.PAGE,
+            "header": "第一节罗马页眉",
+            "footer": "第一节页脚",
+            "pageNum": "bottom-center",
+            "pageFormat": "lowerRoman",
+            "pageStart": "1",
+            "sections": json.dumps(sec_list, ensure_ascii=False),
+        },
+        "blocks": [
+            {"runs": [{"t": "第一节目录前导内容"}]},
+            {"secBreak": "nextPage", "runs": [{"t": "第二节正文（下一页分节、横向两栏、独立页眉、页码重置为1）"}]},
+            {"secBreak": "continuous", "runs": [{"t": "第三节连续分节（链接上一节页眉、续前节页码）"}]},
+        ],
+    }
+    word.validate(model)
+    raw = write_docx(model)
+    with ZipFile(BytesIO(raw)) as zf:
+        dxml = zf.read("word/document.xml").decode()
+    assert 'w:val="continuous"' in dxml
+    assert 'w:orient="landscape"' in dxml
+    assert 'w:fmt="lowerRoman"' in dxml
+    assert 'w:fmt="decimal"' in dxml
+
+    restored, warnings = read_docx(raw)
+    assert all("单节" not in w and "统一使用第一节" not in w for w in warnings)
+    assert restored["blocks"][1]["secBreak"] == "nextPage"
+    assert restored["blocks"][2]["secBreak"] == "continuous"
+    parsed_secs = json.loads(restored["page"]["sections"])
+    assert len(parsed_secs) == 2
+    assert parsed_secs[0]["w"] == 1123 and parsed_secs[0]["h"] == 794
+    assert parsed_secs[0]["cols"] == "2" and parsed_secs[0]["colRule"] == "1"
+    assert parsed_secs[0]["linkHeader"] == "0"
+    assert parsed_secs[0]["header"] == "第二节独立横向页眉"
+    assert parsed_secs[0]["footer"] == "第二节独立页脚"
+    assert parsed_secs[0]["pageFormat"] == "decimal" and parsed_secs[0]["pageStart"] == "1"
+    assert parsed_secs[1]["linkHeader"] == "1"
+
+    # Validation rejects secBreak inside table cell and invalid section config.
+    with pytest.raises(ValueError):
+        word.validate(
+            {
+                "page": word.PAGE.copy(),
+                "blocks": [{"cell": "1/1", "secBreak": "nextPage", "runs": [{"t": "x"}]}],
+            }
+        )
+    with pytest.raises(ValueError):
+        word.validate(
+            {
+                "page": {**word.PAGE, "sections": json.dumps([{"badKey": "1"}])},
+                "blocks": [{"runs": [{"t": "x"}]}],
+            }
+        )

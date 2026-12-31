@@ -76,6 +76,8 @@ C03/N07/B04/H06/H22/H23 运行 `npm run accept -- --structure-cases` 在 1440×9
 
 C05/C17/N14/R03/R13/R14 运行 `npm run accept -- --ref-comment-cases` 在 1440×900 与 390×844 完成双端回归：图表目录按图/表/公式标签过滤、显示页码与前导符、点击跳转与自动更新（`TOC \c` 往返），书签创建（含重名/格式/内部前缀校验）、按位置与名称排序、定位跳转、交叉引用与删除后不损正文并触发引用失效提示（`w:bookmarkStart`/`w:bookmarkEnd` 往返），批注在审阅功能区与讨论窗格的上一条/下一条导航与正文锚点高亮联动、单条删除与带二次确认的已解决/当前显示项作用域删除（写入审阅历史并受角色与加入时间边界约束），以及原生 `word/comments.xml` + `word/commentsExtended.xml`（含回复与 `done="1"` 已解决状态）的导出与再导入往返（`output/playwright/ref-comments-edited.docx`）。`tests/test_word.py::test_tof_bookmarks_and_native_comments_roundtrip` 与 `tests/test_store.py::test_comment_delete_permissions_and_docx_import_comments` 已覆盖边界、权限与往返。
 
+L08/B03/N12 运行 `npm run accept -- --section-cases` 在 1440×900 与 390×844 完成双端回归：下一页与连续分节符（表格内禁止插入）、按节独立页面设置（方向、分栏、`链接到上一节` 开关、独立页眉/页脚、按节页码格式与续前节/起始页码重启），并导出 `output/playwright/section-edited.docx` 验证 `w:sectPr`、`w:val="continuous"`、`is_linked_to_previous` 与按节 `w:pgNumType` 往返一致。`tests/test_word.py::test_multi_section_breaks_headers_and_page_numbers_roundtrip` 已覆盖边界与往返。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题

@@ -58,7 +58,7 @@ N08	插入	页码	页首和页底六位置、总页数、管理与删除	回归	
 N09	插入	字符	特殊符号、快捷表情	回归	P2	Insert:14-15	SymbolInsertGallery	非BMP字符、字体回退与重载
 N10	插入	页码	页首、页脚、页边和当前位置	部分	P1		PageNumbersInHeaderInsertGallery PageNambersInFooterInsertGallery PageNambersInMarginsInsertGallery PageNumberFieldInsertGallery	六位置已通过模型与 DOCX 往返，页边和当前位置待核
 N11	插入	页码	总页数与当前页数字段	回归	P1		FieldInsert	原生 PAGE 和 NUMPAGES，验过桌面 Word 重存后导入
-N12	插入	页码	编号格式、续节与开始值	部分	P1		PageNumberFormat	六种编号格式和起始值，当前只有单节，续前节从 1 开始
+N12	插入	页码	编号格式、续节与开始值	回归	P1		PageNumberFormat	六种编号格式、跨节续前节与按节重启起始页码（w:pgNumType 按节往返），已通 1440/390 多节回归（--section-cases）
 N13	插入	页面	封面库、保存选择与删除封面	待核	P2		CoverPageInsertGallery CoverPageRemove SaveSelectionToCoverPageGallery	不误删正文首段
 N14	插入	链接	书签创建、跳转与删除	回归	P2		BookmarkInsert	已实现书签创建（含重名/命名/保留前缀校验）、按位置或名称排序、定位跳转、交叉引用与删除（不删正文且触发引用失效提示），原生 w:bookmarkStart/End 往返与 1440/390 回归通过（--ref-comment-cases）
 N15	插入	文本	横排与竖排文本框	待核	P2		TextBoxInsertGallery TextBoxInsert TextBoxInsertVerticalWord	核边界和旋转后编辑
@@ -77,7 +77,7 @@ L04	布局	分隔符	分页、段前分页、水平线	回归	P1	Layout:5	Breaks
 L05	布局	行号	连续、每页、每节、段落例外、选项	待核	P2	Layout:6	LineNumbersMenu LineNumbersOptionsDialog	起始、距正文、间隔、未启用置灰，核预览打印
 L06	布局	段落	缩进与段前后快捷输入	回归	P1	Layout:7-18		布局页已补齐左缩进、右缩进、段前、段后快捷控件与制表位入口，已通 1440/390 回归
 L07	布局	页面外观	水印、底色、页面边框	部分	P2	Layout:19-20		本地有水印底色，页面边框另核
-L08	布局	分节	分节符与连续分节	待核	P1		SectionBreakInsert BreakInsertDialog	跨节方向、栏数和重排
+L08	布局	分节	分节符与连续分节	回归	P1		SectionBreakInsert BreakInsertDialog	已实现下一页与连续分节符、按节独立方向/分栏/页眉页脚与页码设置（w:sectPr 往返），表格内禁止插入，已通 1440/390 回归（--section-cases）
 L09	布局	排版	自动与手动断字	待核	P2		HyphenationMenu HyphenationAutomatic HyphenationManual	混合语言与禁止断字
 L10	布局	排版	页面文字方向	待核	P2		TextDirectionGalleryWord TextDirectionOptionsDialog	竖排后页眉和表格
 C01	引用	目录	根据标题插入可更新目录	部分	P0	Insert:7 References:1	TableOfContentsGallery TableOfContentsUpdate TableOfContentsRemove	按大纲级别实时生成，目录不进入标题列表。单个目录暂不支持跨多页流排。
@@ -187,7 +187,7 @@ E09	公式	公式库	墨迹公式、保存选择与选项	待核	P2		InkEquation
 X01	待辨认	无标签	开始及视图未命名控件	待核	P2	Home:6 View:4-5		按相邻标签、可访问名称和展开前后状态辨认，不推测功能
 B01	页眉页脚	样式	页眉页脚库、删除与保存	待核	P2		HeaderInsertGallery FooterInsertGallery HeaderFooterRemoveHeaderWord HeaderFooterRemoveFooterWord	不能连带删除正文
 B02	页眉页脚	导航	页眉页脚切换、前后节与关闭	待核	P2		GoToHeader GoToFooter HeaderFooterPreviousSection HeaderFooterNextSection HeaderFooterClose	退出后恢复正文位置
-B03	页眉页脚	节	链接上一节	待核	P1		HeaderFooterLinkToPrevious	取消链接后两节独立
+B03	页眉页脚	节	链接上一节	回归	P1		HeaderFooterLinkToPrevious	已在页面设置中实现“链接到上一节页眉页脚”开关，取消链接后各节页眉页脚独立（is_linked_to_previous 双向往返），已通 1440/390 回归
 B04	页眉页脚	节	首页不同、奇偶页不同	回归	P1		HeaderFooterDifferentFirstPageWord HeaderFooterDifferentOddEvenPageWord	首页不同自动隐藏首页页码并独立显示首页页眉/页脚，奇偶页不同按页码相位切换奇数/偶数页眉脚，已通三页 1440/390 回归与 DOCX 往返
 B05	页眉页脚	位置	上下边距、对齐制表位	待核	P2		HeaderFooterPositionHeaderFromTop HeaderFooterPositionFooterFromBottom InsertAlignmentTab	纸张变化时不溢出
 B06	页眉页脚	显示	正文显示与文档属性	待核	P2		HeaderFooterShowDocumentText PropertyInsert	隐藏正文不改变文档

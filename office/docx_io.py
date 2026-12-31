@@ -7,7 +7,7 @@ import re
 from zipfile import ZipFile
 
 from docx import Document
-from docx.enum.section import WD_ORIENT
+from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
 from docx.enum.text import WD_LINE_SPACING as LineRule
 from docx.opc.constants import CONTENT_TYPE as CT
@@ -628,7 +628,51 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
     if bg and re.fullmatch("[0-9a-fA-F]{6}", bg[0]):
         page["bg"] = "#" + bg[0]
     if len(doc.sections) > 1:
-        warnings.add("多节文档统一使用第一节页面设置")
+        extra_sections = []
+        for sec in doc.sections[1:21]:
+            scfg = {}
+            if sec.page_width and sec.page_height:
+                sw = min(2400, max(360, round(sec.page_width.pt * 4 / 3)))
+                sh = min(2400, max(360, round(sec.page_height.pt * 4 / 3)))
+                if sw != page["w"] or sh != page["h"]:
+                    scfg["w"] = sw
+                    scfg["h"] = sh
+            s_cols = sec._sectPr.find(qn("w:cols"))
+            if s_cols is not None:
+                s_num = s_cols.get(qn("w:num"), "")
+                s_eq = s_cols.get(qn("w:equalWidth"), "1")
+                s_children = s_cols.findall(qn("w:col"))
+                if s_eq in ("0", "false") and len(s_children) == 2:
+                    w1 = int(s_children[0].get(qn("w:w"), "0") or "0")
+                    w2 = int(s_children[1].get(qn("w:w"), "0") or "0")
+                    scfg["cols"] = "left" if w1 < w2 else ("right" if w1 > w2 else "2")
+                elif s_num in ("1", "2", "3"):
+                    scfg["cols"] = str(s_num)
+                if s_cols.get(qn("w:sep")) in ("1", "true"):
+                    scfg["colRule"] = "1"
+            linked = (
+                sec.header.is_linked_to_previous
+                and sec.footer.is_linked_to_previous
+            )
+            scfg["linkHeader"] = "1" if linked else "0"
+            if not linked:
+                for part, key in ((sec.header, "header"), (sec.footer, "footer")):
+                    lines = [t for para in part.paragraphs if (t := _footer_text(para))]
+                    if lines:
+                        scfg[key] = re.sub(r"[\x00-\x1f]", "", " ".join(lines))[:200]
+            s_pgnum = sec._sectPr.find(qn("w:pgNumType"))
+            if s_pgnum is not None:
+                s_fmt = s_pgnum.get(qn("w:fmt"))
+                s_start = s_pgnum.get(qn("w:start"))
+                if s_fmt and (s_fmt in PAGE_FORMATS or s_fmt == "decimal"):
+                    scfg["pageFormat"] = s_fmt
+                if s_start and re.fullmatch(r"[1-9][0-9]{0,4}", s_start) and int(s_start) <= 32767:
+                    scfg["pageStart"] = s_start
+            extra_sections.append(scfg)
+        if extra_sections:
+            page["sections"] = json.dumps(
+                extra_sections, ensure_ascii=False, separators=(",", ":")
+            )
     if doc.sections:
         for k, key in MARGINS.items():
             length = getattr(doc.sections[0], key)
@@ -796,6 +840,8 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
                         base_start,
                     )
     blocks = []
+    next_sec_break = None
+    sec_cursor = 0
     for el in doc.iter_inner_content():
         if isinstance(el, Table):
             require(
@@ -933,11 +979,27 @@ def read_docx(data, revisions_out=None, rev_mode="base", comments_out=None):
                 for _, _, b in row_blocks:
                     blocks.append(b)
         elif el._p not in paper.skip:
-            blocks.extend(
-                _paragraph(
-                    el, warnings, numbers, paper, rev_mode=rev_mode, rev_log=rev_log
-                )
+            parsed = _paragraph(
+                el, warnings, numbers, paper, rev_mode=rev_mode, rev_log=rev_log
             )
+            if next_sec_break and parsed:
+                parsed[0]["secBreak"] = next_sec_break
+                next_sec_break = None
+            blocks.extend(parsed)
+            if el._p.find(qn("w:pPr") + "/" + qn("w:sectPr")) is not None:
+                sec_cursor += 1
+                next_sec = (
+                    doc.sections[sec_cursor]
+                    if sec_cursor < len(doc.sections)
+                    else None
+                )
+                if (
+                    next_sec is not None
+                    and next_sec.start_type == WD_SECTION.CONTINUOUS
+                ):
+                    next_sec_break = "continuous"
+                else:
+                    next_sec_break = "nextPage"
         require(len(blocks) <= 3000)
     if not blocks:
         blocks = [{"runs": []}]
@@ -1726,7 +1788,118 @@ def write_docx(model, revisions=None, comments=None):
     tr_el = None
     col_dxa = 2400
     variant = num_id = None
+    extra_sections = []
+    if page.get("sections"):
+        try:
+            extra_sections = json.loads(page["sections"])
+        except ValueError:
+            extra_sections = []
+    sec_write_idx = 0
+
+    def _configure_extra_section(sec, scfg):
+        sw = scfg.get("w") or page["w"]
+        sh = scfg.get("h") or page["h"]
+        sec.orientation = WD_ORIENT.LANDSCAPE if sw > sh else WD_ORIENT.PORTRAIT
+        sec.page_width = Pt(sw * 0.75)
+        sec.page_height = Pt(sh * 0.75)
+        for mk, mkey in (("left", "left_margin"), ("right", "right_margin"), ("top", "top_margin"), ("bottom", "bottom_margin")):
+            setattr(sec, mkey, Pt(page[mk] * 0.75))
+        s_cols_val = scfg.get("cols") or ""
+        if s_cols_val in ("1", "2", "3", "left", "right"):
+            c_el = sec._sectPr.find(qn("w:cols"))
+            if c_el is None:
+                c_el = OxmlElement("w:cols")
+                sec._sectPr.append(c_el)
+            for child in list(c_el):
+                c_el.remove(child)
+            c_el.attrib.clear()
+            gap_dxa = int(scfg.get("colGap") or page.get("colGap") or 28) * 15
+            c_el.set(qn("w:space"), str(gap_dxa))
+            if scfg.get("colRule") == "1":
+                c_el.set(qn("w:sep"), "1")
+            if s_cols_val in ("left", "right"):
+                c_el.set(qn("w:num"), "2")
+                c_el.set(qn("w:equalWidth"), "0")
+                usable = max(3600, round((sw - page["left"] - page["right"]) * 15) - gap_dxa)
+                narrow = usable // 3
+                wide = usable - narrow
+                for w_val in (narrow, wide) if s_cols_val == "left" else (wide, narrow):
+                    col_child = OxmlElement("w:col")
+                    col_child.set(qn("w:w"), str(w_val))
+                    col_child.set(qn("w:space"), str(gap_dxa))
+                    c_el.append(col_child)
+            else:
+                c_el.set(qn("w:num"), s_cols_val)
+        unlinked = scfg.get("linkHeader") == "0"
+        sec.header.is_linked_to_previous = not unlinked
+        sec.footer.is_linked_to_previous = not unlinked
+        if unlinked:
+            if scfg.get("header"):
+                sec.header.paragraphs[0].text = scfg["header"]
+            if scfg.get("footer"):
+                sec.footer.paragraphs[0].text = scfg["footer"]
+            eff_pn = scfg.get("pageNum") or page.get("pageNum") or ""
+            if eff_pn:
+                edge, side = eff_pn.split("-")
+                story = sec.header if edge == "top" else sec.footer
+                fp = story.paragraphs[0]
+                if fp.text:
+                    fp = story.add_paragraph()
+                fp.alignment = {
+                    "left": Align.LEFT,
+                    "right": Align.RIGHT,
+                    "center": Align.CENTER,
+                }[side]
+                for code in ["PAGE", "NUMPAGES"] if page.get("pageTotal") else ["PAGE"]:
+                    if code == "NUMPAGES":
+                        fp.add_run(" / ")
+                    fld = OxmlElement("w:fldSimple")
+                    fld.set(qn("w:instr"), code)
+                    fp._p.append(fld)
+        for old_pg in list(sec._sectPr.findall(qn("w:pgNumType"))):
+            sec._sectPr.remove(old_pg)
+        if scfg.get("pageFormat") or scfg.get("pageStart"):
+            pgnum = OxmlElement("w:pgNumType")
+            if scfg.get("pageFormat"):
+                pgnum.set(qn("w:fmt"), scfg["pageFormat"])
+            if scfg.get("pageStart"):
+                pgnum.set(qn("w:start"), scfg["pageStart"])
+            sec._sectPr.insert_element_before(
+                pgnum, "w:cols", "w:docGrid", "w:sectPrChange"
+            )
+
     for index, block in enumerate(model["blocks"]):
+        if index > 0 and block.get("secBreak") in ("nextPage", "continuous"):
+            table = None
+            tr_el = None
+            start_kind = (
+                WD_SECTION.CONTINUOUS
+                if block["secBreak"] == "continuous"
+                else WD_SECTION.NEW_PAGE
+            )
+            new_sec = doc.add_section(start_kind)
+            carrier = doc.element.body.findall(qn("w:p"))[-1]
+            prev_sib = carrier.getprevious()
+            if (
+                prev_sib is not None
+                and prev_sib.tag == qn("w:p")
+                and prev_sib.find(qn("w:pPr") + "/" + qn("w:sectPr")) is None
+            ):
+                sp = carrier.find(qn("w:pPr") + "/" + qn("w:sectPr"))
+                if sp is not None:
+                    prev_ppr = prev_sib.find(qn("w:pPr"))
+                    if prev_ppr is None:
+                        prev_ppr = OxmlElement("w:pPr")
+                        prev_sib.insert(0, prev_ppr)
+                    prev_ppr.append(sp)
+                    doc.element.body.remove(carrier)
+            scfg = (
+                extra_sections[sec_write_idx]
+                if sec_write_idx < len(extra_sections)
+                else {}
+            )
+            sec_write_idx += 1
+            _configure_extra_section(new_sec, scfg)
         if "cell" in block:
             col, total = map(int, block["cell"].split("/"))
             if col == 1:

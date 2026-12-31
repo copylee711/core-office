@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {positions as numberPositions} from "./pageNumbers"
-import { onMounted, ref } from 'vue'
+import {positions as numberPositions, formats as numberFormats, parseSections, resolvedSection} from "./pageNumbers"
+import { computed, onMounted, ref } from 'vue'
 import { X } from '@lucide/vue'
 import { marginPresets } from './wordModel'
 import { word } from './word'
@@ -8,6 +8,10 @@ import { readonly } from './session'
 
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
+const secIdx = computed(() => word.sectionIndex)
+const isExtraSec = computed(() => secIdx.value > 0)
+const secCur = computed(() => resolvedSection(word.layout, secIdx.value))
+const secOwn = computed(() => (secIdx.value > 0 ? parseSections(word.layout)[secIdx.value - 1] || {} : null))
 
 const pxToCm = (px: number) => Number(((px * 2.54) / 96).toFixed(2))
 const cmToPx = (cm: number, min = 16, max = 240) =>
@@ -17,8 +21,9 @@ const topCm = ref(pxToCm(word.layout.top))
 const bottomCm = ref(pxToCm(word.layout.bottom))
 const leftCm = ref(pxToCm(word.layout.left))
 const rightCm = ref(pxToCm(word.layout.right))
-const header = ref(word.layout.header || '')
-const footer = ref(word.layout.footer || '')
+const linkHeader = ref(secOwn.value ? secOwn.value.linkHeader !== '0' : true)
+const header = ref(secIdx.value > 0 ? (secOwn.value?.header || secCur.value.header) : (word.layout.header || ''))
+const footer = ref(secIdx.value > 0 ? (secOwn.value?.footer || secCur.value.footer) : (word.layout.footer || ''))
 const diffFirst = ref(word.layout.diffFirst === '1')
 const diffOddEven = ref(word.layout.diffOddEven === '1')
 const headerFirst = ref(word.layout.headerFirst || '')
@@ -26,11 +31,13 @@ const footerFirst = ref(word.layout.footerFirst || '')
 const headerEven = ref(word.layout.headerEven || '')
 const footerEven = ref(word.layout.footerEven || '')
 const pageNum = ref(word.layout.pageNum || '')
+const secPageFormat = ref(secOwn.value?.pageFormat || '')
+const secPageStart = ref(secOwn.value?.pageStart || '')
 const watermark = ref(word.layout.watermark || '')
 const bg = ref(word.layout.bg || '')
-const cols = ref(word.layout.cols || '1')
+const cols = ref(secIdx.value > 0 ? (secOwn.value?.cols || secCur.value.cols || '1') : (word.layout.cols || '1'))
 const colGapCm = ref(pxToCm(Number(word.layout.colGap || 28)))
-const colRule = ref(word.layout.colRule === '1')
+const colRule = ref(secIdx.value > 0 ? secOwn.value?.colRule === '1' : word.layout.colRule === '1')
 
 const paperName = () => {
   const { w, h } = word.layout
@@ -46,7 +53,7 @@ const paperName = () => {
   return 'custom'
 }
 const paper = ref(paperName())
-const landscape = ref(word.layout.w > word.layout.h)
+const landscape = ref(secCur.value.w > secCur.value.h)
 const customWCm = ref(pxToCm(word.layout.w))
 const customHCm = ref(pxToCm(word.layout.h))
 
@@ -68,6 +75,32 @@ function applyPresetMargin(t: number, b: number, l: number, r: number) {
 
 function applyAll(closeAfter = true) {
   if (!readonly.value) {
+    if (isExtraSec.value) {
+      const baseMin = Math.min(word.layout.w, word.layout.h)
+      const baseMax = Math.max(word.layout.w, word.layout.h)
+      const sw = landscape.value ? baseMax : baseMin
+      const sh = landscape.value ? baseMin : baseMax
+      const startClean = /^[1-9]\d{0,4}$/.test(secPageStart.value.trim()) && Number(secPageStart.value.trim()) <= 32767
+        ? secPageStart.value.trim()
+        : ''
+      word.run('pageProp', 'pageNum=' + pageNum.value)
+      word.run(
+        'sectionProp',
+        JSON.stringify({
+          w: sw,
+          h: sh,
+          cols: cols.value,
+          colRule: cols.value !== '1' && colRule.value ? '1' : '',
+          linkHeader: linkHeader.value ? '1' : '0',
+          header: linkHeader.value ? '' : header.value,
+          footer: linkHeader.value ? '' : footer.value,
+          pageFormat: secPageFormat.value,
+          pageStart: startClean,
+        }),
+      )
+      if (closeAfter) emit('close')
+      return
+    }
     if (paper.value === 'custom') {
       const pw = cmToPx(customWCm.value, 360, 2400)
       const ph = cmToPx(customHCm.value, 400, 2400)
@@ -112,7 +145,9 @@ onMounted(() => dialog.value?.showModal())
   >
     <form @submit.prevent="applyAll(true)">
       <header>
-        <h2 id="page-setup-title">页面设置</h2>
+        <h2 id="page-setup-title">
+          页面设置<small v-if="word.sectionCount > 1" style="margin-left:8px;font-size:13px;font-weight:400;color:#185abd">第 {{ secIdx + 1 }} 节 / 共 {{ word.sectionCount }} 节</small>
+        </h2>
         <button type="button" aria-label="关闭页面设置" @click="emit('close')"><X /></button>
       </header>
       <div class="para-body">
@@ -169,7 +204,21 @@ onMounted(() => dialog.value?.showModal())
           </div>
 
           <h3>页眉、页脚与页面外观</h3>
-          <div class="para-fields">
+          <div v-if="isExtraSec" class="para-fields">
+            <label class="para-flag">
+              <input v-model="linkHeader" type="checkbox" aria-label="链接到上一节" />链接到上一节页眉页脚
+            </label>
+            <label>本节页码格式
+              <select v-model="secPageFormat" aria-label="本节页码格式">
+                <option value="">沿用上一节</option>
+                <option v-for="(lbl, k) in numberFormats" :key="k" :value="k">{{ lbl }}</option>
+              </select>
+            </label>
+            <label>本节起始页码
+              <input v-model="secPageStart" aria-label="本节起始页码" placeholder="留空表示续前节" maxlength="5" />
+            </label>
+          </div>
+          <div v-else class="para-fields">
             <label class="para-flag">
               <input v-model="diffFirst" type="checkbox" aria-label="首页不同" />首页不同
             </label>
@@ -179,21 +228,23 @@ onMounted(() => dialog.value?.showModal())
           </div>
           <div class="para-fields">
             <label
-              >{{ diffOddEven ? '奇数页页眉' : '页眉文字' }}
+              >{{ isExtraSec ? '本节页眉' : diffOddEven ? '奇数页页眉' : '页眉文字' }}
               <input
                 v-model="header"
+                :disabled="isExtraSec && linkHeader"
                 placeholder="例如：项目计划书"
                 :maxlength="200"
-                @input="word.run('pageProp', 'header=' + header)"
+                @input="!isExtraSec && word.run('pageProp', 'header=' + header)"
               />
             </label>
             <label
-              >{{ diffOddEven ? '奇数页页脚' : '页脚文字' }}
+              >{{ isExtraSec ? '本节页脚' : diffOddEven ? '奇数页页脚' : '页脚文字' }}
               <input
                 v-model="footer"
+                :disabled="isExtraSec && linkHeader"
                 placeholder="例如：内部资料"
                 :maxlength="200"
-                @input="word.run('pageProp', 'footer=' + footer)"
+                @input="!isExtraSec && word.run('pageProp', 'footer=' + footer)"
               />
             </label>
             <template v-if="diffFirst">

@@ -7,6 +7,8 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
   const dom = view.dom,
     doc = view.state.doc
   let pages = 1
+  let curSec = 0
+  const pageSections: number[] = [0]
   const deco: Decoration[] = []
 
   dom.classList.add('measure-flow')
@@ -20,6 +22,7 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
     function next(pos: number, y: number) {
       const height = Math.max(0, end + reserved() - y + page.top + page.bottom + 24)
       pages++
+      pageSections[pages - 1] = curSec
       deco.push(
         Decoration.widget(
           pos,
@@ -60,7 +63,7 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
         if (groupHeight <= capacity) linkedEnds.set(at, following)
         else following = bottom
       } else following = bottom
-      followingBreak = n.attrs.break === '1'
+      followingBreak = n.attrs.break === '1' || n.attrs.secBreak === 'nextPage'
     }
     function measure(node: PMNode, offset: number) {
       const el = view.nodeDOM(offset) as HTMLElement | null
@@ -69,8 +72,12 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
       const top = (box.top - origin.top) / scale,
         bottom = (box.bottom - origin.top) / scale
       if (doc.resolve(offset).depth === 0) {
+        if (node.attrs.secBreak === 'nextPage' || node.attrs.secBreak === 'continuous') {
+          curSec++
+        }
         if (
           node.attrs.break === '1' ||
+          node.attrs.secBreak === 'nextPage' ||
           (top > pageStart + 0.5 &&
             ((linkedEnds.get(offset) ?? 0) > end + 0.5 ||
               (bottom > end + 0.5 &&
@@ -149,7 +156,7 @@ export function paginate(view: EditorView, page: Layout, reserves:number[] = [])
       }
     }
     doc.forEach(measure)
-    return { pages, deco }
+    return { pages, deco, pageSections }
   } finally {
     dom.classList.remove('measure-flow')
   }

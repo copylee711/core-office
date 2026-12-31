@@ -196,6 +196,27 @@
 .ProseMirror p.col-break {
   break-before: column;
 }
+.ProseMirror p.sec-break::before {
+  display: block;
+  font: 11px/1.4 system-ui;
+  color: #185abd;
+  border-top: 1px dashed #6ea0dc;
+  margin: 4px 0 6px;
+  padding-top: 2px;
+  text-align: center;
+  user-select: none;
+}
+.ProseMirror p.sec-break-nextPage::before {
+  content: '分节符（下一页）';
+}
+.ProseMirror p.sec-break-continuous::before {
+  content: '分节符（连续）';
+}
+@media print {
+  .ProseMirror p.sec-break::before {
+    display: none;
+  }
+}
 .ProseMirror p[data-p-contextual='1'] + p[data-p-contextual='1'] {
   padding-top: 0 !important;
 }

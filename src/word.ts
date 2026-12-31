@@ -10,6 +10,8 @@ export const word = reactive({
   workspaceWidth: 0,
   pages: 1,
   current: 1,
+  sectionIndex: 0,
+  sectionCount: 1,
   selection: { start: 0, end: 0 },
   inTable: false,
   inPicture: false,

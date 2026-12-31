@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {pageLabel} from "./pageNumbers"
+import {pageLabel, parseSections, resolvedSection, type SectionOverride} from "./pageNumbers"
 import PaperTools from './PaperTools.vue'
 import {definition,headingKeys,indexPaper,paintPaper,identity,paperDOM,type Target,type PageNote,type HKey} from './paper'
 import { shallowRef, ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
@@ -330,21 +330,32 @@ const pageStyle = computed(() => ({
   '--col-gap': (page.value.colGap || '28') + 'px',
   '--pages': word.pages,
 }))
+const pageSections = ref<number[]>([0])
 function pageHeader(n: number) {
   const p = page.value
-  if (n === 1 && p.diffFirst === '1') return p.headerFirst || ''
-  if (n % 2 === 0 && p.diffOddEven === '1') return p.headerEven || ''
-  return p.header || ''
+  const secIdx = pageSections.value[n - 1] ?? 0
+  if (secIdx === 0) {
+    if (n === 1 && p.diffFirst === '1') return p.headerFirst || ''
+    if (n % 2 === 0 && p.diffOddEven === '1') return p.headerEven || ''
+    return p.header || ''
+  }
+  return resolvedSection(p, secIdx).header
 }
 function pageFooter(n: number) {
   const p = page.value
-  if (n === 1 && p.diffFirst === '1') return p.footerFirst || ''
-  if (n % 2 === 0 && p.diffOddEven === '1') return p.footerEven || ''
-  return p.footer || ''
+  const secIdx = pageSections.value[n - 1] ?? 0
+  if (secIdx === 0) {
+    if (n === 1 && p.diffFirst === '1') return p.footerFirst || ''
+    if (n % 2 === 0 && p.diffOddEven === '1') return p.footerEven || ''
+    return p.footer || ''
+  }
+  return resolvedSection(p, secIdx).footer
 }
 function showPageNum(n: number, edge: 'top' | 'bottom') {
   const p = page.value
-  if (!p.pageNum?.startsWith(edge)) return false
+  const secIdx = pageSections.value[n - 1] ?? 0
+  const pn = secIdx === 0 ? p.pageNum : resolvedSection(p, secIdx).pageNum
+  if (!pn?.startsWith(edge)) return false
   if (n === 1 && p.diffFirst === '1') return false
   return true
 }
@@ -682,6 +693,7 @@ function layout() {
       const flow=paginate(view,word.layout,reserves)
       gaps=flow.deco
       word.pages=flow.pages
+      pageSections.value=flow.pageSections
       decorate()
       const notes=paintPaper(view,word.layout,word.pages,true,index)
       paperNotes.value=notes
@@ -906,9 +918,11 @@ function refreshOutline() {
   const map = offsets(s.doc)
   const list: HeadingItem[] = []
   let paragraphs = 0
+  let secCount = 1
   s.doc.forEach((node, pos) => {
     if (node.isTextblock) {
       paragraphs++
+      if (node.attrs.secBreak === 'nextPage' || node.attrs.secBreak === 'continuous') secCount++
       const st = String(node.attrs.style || '')
       const level=headingKeys.includes(st as HKey)?Number(definition(word.layout,st as HKey)[7]):0
       if (level) {
@@ -921,6 +935,7 @@ function refreshOutline() {
     } else if (node.type.name === 'row') paragraphs++
   })
   word.headings = list
+  word.sectionCount = secCount
   const txt = plain(toModel(s.doc, word.layout))
   const cjk = (txt.match(/[\u4e00-\u9fff]/g) || []).length
   const englishWords = (txt.match(/[A-Za-z0-9]+/g) || []).length
@@ -1099,6 +1114,16 @@ function selection() {
     to = map.index(sel.to)
   const txt = get('body')
   word.selection = { start: [...txt.slice(0, from)].length, end: [...txt.slice(0, to)].length }
+  let curSec = 0
+  let walkPos = 0
+  for (let i = 0; i < s.doc.childCount; i++) {
+    const ch = s.doc.child(i)
+    if (walkPos <= sel.from && (ch.attrs.secBreak === 'nextPage' || ch.attrs.secBreak === 'continuous')) {
+      curSec++
+    }
+    walkPos += ch.nodeSize
+  }
+  word.sectionIndex = curSec
   cursor({ selectionStart: from, selectionEnd: to })
 }
 function select(a: number, b: number) {
@@ -1119,6 +1144,17 @@ function finishComposition() {
   layout()
 }
 function saveLocal(immediate = false, source?: string, origin?: { base: number; epoch: number }) {
+  if (word.layout.sections) {
+    let secCount = 0
+    view.state.doc.forEach((n) => {
+      if (n.attrs.secBreak === 'nextPage' || n.attrs.secBreak === 'continuous') secCount++
+    })
+    const extras = parseSections(word.layout)
+    if (extras.length > secCount) {
+      if (secCount === 0) delete word.layout.sections
+      else word.layout.sections = JSON.stringify(extras.slice(0, secCount))
+    }
+  }
   const value = toModel(view.state.doc, word.layout)
   edit('body', plain(value), encodeModel(value), source, origin)
   if (immediate) flush('body')
@@ -1348,6 +1384,56 @@ function insertColBreak() {
   tr.setNodeMarkup(pos, undefined, { ...tr.selection.$from.parent.attrs, colBreak: '1' })
   view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
   view.focus()
+}
+function insertSectionBreak(kind: 'nextPage' | 'continuous') {
+  const s = view.state
+  if (s.selection.$from.depth > 1) {
+    error.value = '请在表格外插入分节符'
+    return
+  }
+  let secBefore = 0
+  let pWalk = 0
+  const curBlockPos = s.selection.$from.before(1)
+  for (let i = 0; i < s.doc.childCount; i++) {
+    const ch = s.doc.child(i)
+    if (pWalk <= curBlockPos && (ch.attrs.secBreak === 'nextPage' || ch.attrs.secBreak === 'continuous')) {
+      secBefore++
+    }
+    pWalk += ch.nodeSize
+  }
+  const extras = parseSections(word.layout)
+  if (extras.length >= 20) {
+    error.value = '最多支持 20 个附加分节'
+    return
+  }
+  extras.splice(secBefore, 0, { linkHeader: '1' })
+  word.layout.sections = JSON.stringify(extras)
+  const tr = s.tr.deleteSelection()
+  if (tr.selection.$from.parentOffset > 0 || tr.selection.$from.before(1) === 0) {
+    tr.split(tr.selection.from)
+  }
+  const pos = tr.selection.$from.before()
+  tr.setNodeMarkup(pos, undefined, {
+    ...tr.selection.$from.parent.attrs,
+    break: '',
+    colBreak: '',
+    secBreak: kind,
+  })
+  view.dispatch(tr.setMeta('immediate', true).scrollIntoView())
+  view.focus()
+}
+function updateSectionProp(secIdx: number, patch: SectionOverride) {
+  if (secIdx <= 0) return
+  const extras = parseSections(word.layout)
+  while (extras.length < secIdx) extras.push({ linkHeader: '1' })
+  const next: SectionOverride = { ...extras[secIdx - 1], ...patch }
+  for (const key of Object.keys(next) as (keyof SectionOverride)[]) {
+    if (next[key] === '' || next[key] === undefined) delete next[key]
+  }
+  extras[secIdx - 1] = next
+  word.layout.sections = JSON.stringify(extras)
+  saveLocal(true)
+  nextTick(layout)
 }
 function applyTabs(encoded: string, defaultStopPx: number) {
   tabsOpen.value = false
@@ -2613,6 +2699,16 @@ async function run(k: string, v = '') {
     if (!readonly.value) insertColBreak()
     return
   }
+  if (k === 'secBreak') {
+    if (!readonly.value && (v === 'nextPage' || v === 'continuous')) insertSectionBreak(v)
+    return
+  }
+  if (k === 'sectionProp') {
+    if (!readonly.value && word.sectionIndex > 0) {
+      updateSectionProp(word.sectionIndex, JSON.parse(v))
+    }
+    return
+  }
   if (k === 'customPaper') {
     if (readonly.value) return
     const [pw, ph] = v.split(',').map(Number)
@@ -3009,6 +3105,17 @@ async function run(k: string, v = '') {
   if (k === 'numberPages') {
     if (readonly.value) return
     const values = JSON.parse(v)
+    if (word.sectionIndex > 0) {
+      if (values.pageNum) word.layout.pageNum = values.pageNum
+      else delete word.layout.pageNum
+      if (values.pageTotal) word.layout.pageTotal = values.pageTotal
+      else delete word.layout.pageTotal
+      updateSectionProp(word.sectionIndex, {
+        pageFormat: values.pageFormat || '',
+        pageStart: values.pageStart || '',
+      })
+      return
+    }
     for (const key of ['pageNum','pageTotal','pageFormat','pageStart'] as const) {
       if (values[key]) word.layout[key] = values[key]
       else delete word.layout[key]
@@ -3280,6 +3387,7 @@ function enter() {
         ...p.parent.attrs,
         break: '',
         colBreak: '',
+        secBreak: '',
         listStart: '',
         border: '',
         style: p.parent.attrs.style?.startsWith('h') ? '' : p.parent.attrs.style,
@@ -4183,7 +4291,7 @@ onBeforeUnmount(() => {
               :title="edge==='top' ? '双击编辑页眉' : '双击编辑页脚与页码'"
               @dblclick.stop="panel = '页面属性'">
               <span>{{ edge==='top' ? pageHeader(n) : pageFooter(n) }}</span>
-              <span v-if="showPageNum(n, edge)" class="page-folio" :class="page.pageNum">{{ pageLabel(page,n,word.pages) }}</span>
+              <span v-if="showPageNum(n, edge)" class="page-folio" :class="page.pageNum">{{ pageLabel(page,n,word.pages,pageSections) }}</span>
             </div>
           </template>
         </div>

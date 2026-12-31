@@ -981,6 +981,7 @@ function stepDecimal(delta: number) {
         <button class="cmd" :disabled="!active" @click="toggleMenu('breaks', $event)">
           <FilePenLine />分隔符<ChevronDown />
         </button>
+        <span v-if="word.sectionCount > 1" class="ribbon-stat">第 {{ word.sectionIndex + 1 }}/{{ word.sectionCount }} 节</span>
         <label
           >左缩进
           <select
@@ -1703,12 +1704,16 @@ function stepDecimal(delta: number) {
       </button>
     </div>
     <div v-else-if="menu === 'breaks'" class="pop pop-menu" :style="popStyle">
-      <div class="pop-title">分隔符</div>
+      <div class="pop-title">分页与分栏</div>
       <button @click="(word.run('pageBreak'), (menu = ''))">插入分页符 (Ctrl+Enter)</button>
       <button @click="(word.run('colBreak'), (menu = ''))">插入分栏符</button>
       <button @click="(set('break', prop('break') ? '' : '1'), (menu = ''))">
         {{ prop('break') ? '取消段前分页' : '设置段前分页' }}
       </button>
+      <hr />
+      <div class="pop-title">分节符</div>
+      <button @click="(word.run('secBreak', 'nextPage'), (menu = ''))">分节符（下一页）</button>
+      <button @click="(word.run('secBreak', 'continuous'), (menu = ''))">分节符（连续）</button>
       <hr />
       <button @click="(word.run('hr'), (menu = ''))">插入水平分隔线</button>
     </div>
