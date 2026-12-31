@@ -130,18 +130,44 @@ def build(desktop):
                 [],
             ]
         )
+    names = dict(read("zh"))
+    if names.keys() - ids:
+        raise ValueError("Unknown localized command ID")
+
+    def localized(key):
+        return names[key] + " · " + key if key in names else key
+
+    tabs = {
+        "Quick Access Toolbar": "快速访问",
+        "None (Not in the Ribbon)": "非功能区",
+        "TabInfo": "文件信息",
+        "TabRecent": "最近使用",
+        "TabPrint": "打印",
+        "TabSave": "保存",
+        "TabPublish": "发布",
+        "TabShare": "共享",
+        "TabHelp": "账户与帮助",
+        "TabOfficeFeedback": "反馈",
+        "TabOfficeStart": "启动",
+        "PlaceTabHome": "主页",
+    }
     for num, name, kind, context, tab, group, parent, second, policy in ms:
-        branch = " › ".join(x for x in (context, group, parent, second) if x)
+        branch = " › ".join(names.get(x, x) for x in (group, parent, second) if x)
+        raw = " › ".join(x for x in (context, group, parent, second) if x)
         rows[2].append(
             [
-                (group or "右键菜单定义")
+                ("右键 › " + (group or "菜单定义"))
                 if tab == "None (Context Menu)"
-                else (tab or "未指定"),
+                else (
+                    tabs[tab] + " · " + tab
+                    if tab in tabs
+                    else localized(tab) or "未指定"
+                ),
                 " ".join(mapped[name]),
-                name or "无标识",
+                localized(name) if name else "无标识",
                 kind,
                 branch,
-                f"行 {num} · Policy ID {policy}",
+                f"{raw} · 行 {num} · Policy ID {policy}",
                 [],
             ]
         )
@@ -149,13 +175,21 @@ def build(desktop):
         rows[3].append([path.split(" > ")[0], "", name, kind, path, "", []])
     out = ROOT / "output/tree/word.html"
     out.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(rows, ensure_ascii=False).replace("<", r"\u003c")
-    out.write_text(
-        (DATA / "explorer.html")
-        .read_text(encoding="utf8")
-        .replace("/*DATA*/[]", payload),
-        encoding="utf8",
-    )
+    # File URLs cannot fetch TSV under browser file-origin restrictions.
+    # Commit only portable records. Local image paths stay under ignored output/.
+    portable = [[r[:6] for r in group] for group in rows]
+    lines = ["window.wordRecords=["]
+    for group in portable:
+        lines.append("[")
+        lines.extend(json.dumps(r, ensure_ascii=False) + "," for r in group)
+        lines.append("],")
+    lines.append("];")
+    (DATA / "records.js").write_text("\n".join(lines) + "\n", encoding="utf8")
+    local = "window.wordPhotos=" + json.dumps(photos, ensure_ascii=False) + ";"
+    (out.parent / "photos.js").write_text(local, encoding="utf8")
+    html = (DATA / "explorer.html").read_text(encoding="utf8")
+    html = html.replace('src="records.js"', 'src="../../docs/word-tree/records.js"')
+    out.write_text(html, encoding="utf8")
     print(
         "Core / Web / Microsoft / Writer",
         list(map(len, rows)),

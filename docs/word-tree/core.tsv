@@ -9,43 +9,98 @@ F02	文件	副本	JSON草稿、导出DOCX	部分	P1		FileSaveACopy	网页有联�
 F03	文件	导出	Markdown、HTML、纯文本、打印/PDF	部分	P2		FileSaveAsPdfOrXps FileSaveAsWordOpenDocumentText	保留HTML和文本，另核带注释PDF、ODT及打印标记
 F04	文件	DOCX	未编辑返原件、编辑后重建	部分	P0		FileSaveAsWordDocx	编辑一个字后比较未知部件、样式、批注、域与修订
 F05	文件	工作区	返回团队、重命名、共享与成员	回归	P1			改名、断线、只读、撤权
-H01	开始	剪贴板	撤消、重做、剪切、复制、粘贴、纯文本、合并格式、格式刷	回归	P1	Home:1-4	PasteSpecialDialog	中文输入与跨段选区，连续格式刷另核
-H02	开始	字体	字体组、字号、增减字号、字体对话框与预览	回归	P2	Home:5,7-10	FontDialog	中文字号、混合值、确认与取消
-H03	开始	字形	粗体、斜体、下划线、删除线、上下标、清除格式	回归	P2	Home:11-14		检查局部格式与段落样式继承
-H04	开始	大小写	句首、全小写、全大写、词首大写、切换	回归	P2	Home:15		中英混排和窄屏子菜单
-H05	开始	调色	字色、突出显示、自动、无色	回归	P2	Home:16-19		核主按钮与下拉分别记忆
+F06	文件	新建	空白文档与模板	待核	P2		FileNewDefault DocumentTemplate	新建副本后不修改原模板
+F07	文件	文件信息	属性、作者、标题、路径	待核	P2		DocumentInfo DocInfoAuthor DocInfoDocTitle DocInfoFileName DocInfoFilePath	清除私有元数据后复查
+F08	文件	保护	只读建议与标记最终版	待核	P2		FileMarkAsFinal FileMarkAsReadOnlyRecommended	区分提示与宿主写权限
+F09	文件	保护	加密、签名与使用权限	待核	P3		FileDocumentEncrypt FileAddDigitalSignature UsagePermissions	未支持时明确提示并保持原件
+F10	文件	打印	快速打印、预览与设置	待核	P2		FilePrintQuick FilePrintPreview FilePrint	核页范围、份数、单双面与修订
+F11	文件	兼容	旧版格式与文档升级	待核	P3		UpgradeDocument FileSaveAsWord97_2003	另存后检查兼容警告
+F12	文件	保存	保存、另存、模板	待核	P2		FileSave FileSaveAs FileSaveAsWordDotx	区分云同步和导出格式
+F13	文件	选项	应用首选项	待核	P2		ApplicationOptionsDialog	本机偏好不写入正文历史
+H01	开始	剪贴板	撤消、重做、剪切、复制、粘贴、纯文本、合并格式、格式刷	回归	P1	Home:1-4	PasteSpecialDialog Cut Copy Paste FormatPainter	中文输入与跨段选区，连续格式刷另核
+H02	开始	字体	字体组、字号、增减字号、字体对话框与预览	回归	P2	Home:5,7-10	FontDialog Font FontSize FontSizeIncreaseWord FontSizeDecreaseWord	中文字号、混合值、确认与取消
+H03	开始	字形	粗体、斜体、下划线、删除线、上下标、清除格式	回归	P2	Home:11-14	Bold Italic UnderlineGallery Strikethrough Subscript Superscript ClearFormatting	检查局部格式与段落样式继承
+H04	开始	大小写	句首、全小写、全大写、词首大写、切换	回归	P2	Home:15	ChangeCaseGallery	中英混排和窄屏子菜单
+H05	开始	调色	字色、突出显示、自动、无色	回归	P2	Home:16-19	FontColorPicker TextHighlightColorPicker	核主按钮与下拉分别记忆
 H06	开始	列表	符号、编号、多级列表、升降级、缩进	部分	P1	Home:20-26		网页有清单，复核连续编号、重启与嵌套
-H07	开始	段落	四种对齐、边框、底纹、段落排序、编辑标记	回归	P2	Home:27-31		混合选区、边框范围与导出
+H07	开始	段落	四种对齐、边框、底纹、段落排序、编辑标记	回归	P2	Home:27-31	AlignLeft AlignCenter AlignRight AlignJustify ParagraphMarks SortDialogClassic	混合选区、边框范围与导出
 H08	开始	段落	行距、左缩进、首行、段前后、预览	部分	P1	Home:32-33	LineSpacingGallery ParagraphDialog	补右侧、悬挂、最小/固定/多倍值、同样式不加距，核字符与磅
 H09	开始	段落	换行和分页	回归	P1			孤行控制、与下段同页、段中不分页、段前分页分别跨页测
-H10	开始	段落	制表位	待核	P1			网页可设位置、左中右对齐、引导符、默认间距与清除
+H10	开始	段落	制表位	待核	P1		TabsDialog	网页可设位置、左中右对齐、引导符、默认间距与清除
 H11	开始	样式	正文、无间距、标题1–4、引用	部分	P1	Home:34-38	StylesPane	标题默认黑色作为项目偏好，不覆盖导入格式
 H12	开始	样式	修改定义、格式、段落、大纲级别	待核	P1		StylesModifyStyle	桌面实测仅本文档，存量与新增标题同步，区分直接格式
 H13	开始	编辑	查找、替换、全选、左侧导航	回归	P1	Home:39-40		定位目标应可见，过滤与替换后保持上下文
 H14	开始	服务	听写、加载项、第三方助手	待核	P3	Home:41-42,44-46		按账号出现，外发内容须独立授权，AI规划不计实现
-N01	插入	页面	空白页、分页符、水平线、日期	回归	P2	Insert:1		禁用场景、分页前后撤销
+H15	开始	剪贴板	选择性粘贴、默认粘贴与多项剪贴板	待核	P2		PasteSetDefault ShowClipboard PasteSpecialDialog	纯文本、列表、表格与外部图
+H16	开始	中文	拼音指南与带圈字符	待核	P2		AsianLayoutPhoneticGuide AsianLayoutCharactersEnclose	多音字和字体回退
+H17	开始	中文	双行合一、纵横混排、合并字符、调整宽度	待核	P2		AsianLayoutTwoLinesInOne AsianLayoutHorizontalInVertical AsianLayoutCombineCharacters AsianLayoutFitText	竖排混排与换行
+H18	开始	字形	下划线线型与颜色	待核	P2		UnderlineGallery UnderlineMoreUnderlinesDialog UnderlineColorPicker	保留字色独立调整
+H19	开始	字形	字符边框、底纹和文字轮廓	待核	P2		CharacterBorder CharacterShading TextOutlineWeightGallery	与高亮和段落框分开
+H20	开始	字形	阴影、映像、发光与渐变	待核	P2		TextEffectShadowGallery TextReflectionGallery TextEffectGlowGallery TextFillGradientGallery	核预览和清除效果
+H21	开始	字形	连字、数字样式与样式集	待核	P2		LigatureGalleryWord NumberStyleGalleryWord StylisticSetsMenuWord	不支持字体应有反馈
+H22	开始	列表	自定义符号、编号格式、起始值	待核	P1		BulletDefineNew DefineNewNumberFormat ListSetNumberingValue	分离编号与正文
+H23	开始	列表	重新开始、继续、跳过编号	待核	P1		NumberingRestart NumberingContinue NumberingSkip	插入段落和跨页后核编号
+H24	开始	列表	定义多级列表及样式	待核	P1		ListDefineNew ListDefineNewStyle MultilevelListGallery	与标题绑定后检查导航
+H25	开始	段落	文本方向、分散对齐	待核	P2		TextDirectionLeftToRight TextDirectionRightToLeft ParagraphDistributed	数字及中英文混排
+H26	开始	样式	新建、重定义、重命名、管理样式	待核	P1		QuickStylesSaveSelectionAsNew StylesRedefineStyle StylesRenameStyle StylesManageStyles	验证继承和已有段落
+H27	开始	样式	样式检查器、窗格与应用	待核	P2		StylesStyleInspector StylesPane ApplyStylesPane	区分直接格式和段落样式
+H28	开始	编辑	高级查找、定位与替换	待核	P1		FindDialog GoTo ReplaceDialog	核特殊字符、整词与范围
+H29	开始	选择	同格式文字、对象与选择窗格	待核	P2		SelectTextWithSimilarFormatting ObjectsSelect SelectionPane	多对象和隐藏对象
+H30	开始	语音	听写与转录	待核	P3		Dictate TranscribeWord	权限拒绝和语言可用性
+N01	插入	页面	空白页、分页符、水平线、日期	回归	P2	Insert:1	BlankPageInsert PageBreakInsertWord HorizontalLineInsert	禁用场景、分页前后撤销
 N02	插入	表格	网格、选择行和列	部分	P1	Insert:2	TableInsertGallery TableInsertDialogWord	本地弹层16列20行，网页居中模态步进框提示1–63列，实测边界另核
-N03	插入	图片	设备上传	部分	P2	Insert:3		网页另列云盘、图库、网页搜索，区分团队云盘与外部服务
+N03	插入	图片	设备上传	部分	P2	Insert:3	PictureInsertFromFile	网页另列云盘、图库、网页搜索，区分团队云盘与外部服务
 N04	插入	绘图	画板、钢笔、荧光笔、橡皮、粗细、撤销、清空与插入	回归	P2	Insert:4		触控、取消、导出后对象类型
 N05	插入	链接	插入、打开、编辑、移除	部分	P1	Insert:5-6	HyperlinkInsert HyperlinkCopy	贴近链接显示目标与复制，不推挤正文，滚动跟随
 N06	插入	对象	书签、联机视频	待核	P3	Insert:8-9		视频在样本禁用，勿据此承诺可播放
 N07	插入	页眉页脚	编辑文字、双击页边	部分	P1	Insert:11 View:9		跨页同步，分节、首页和奇偶页另核
 N08	插入	页码	页底居中、居右、删除	部分	P1	Insert:12	HeaderFooterPageNumberInsert PageNumberFormat	网页六格缩略图、插入页数、管理与删除，核页首底左右中、续节或起始、数字/罗马/字母/短线
-N09	插入	字符	特殊符号、快捷表情	回归	P2	Insert:14-15		非BMP字符、字体回退与重载
-L01	布局	页面	页边距图库与自定义	部分	P1	Layout:1	MarginsCustomMargins	常规、窄、中等、宽、Office 2003；自定义由px改厘米显示，核四边换算
-L02	布局	页面	纵横方向、纸张大小	部分	P1	Layout:2-3	PageSetupDialog	保留A3/B5，补法定、行政、自定义宽高与尺寸图示，核Letter精度
+N09	插入	字符	特殊符号、快捷表情	回归	P2	Insert:14-15	SymbolInsertGallery	非BMP字符、字体回退与重载
+N10	插入	页码	页首、页脚、页边和当前位置	待核	P1		PageNumbersInHeaderInsertGallery PageNambersInFooterInsertGallery PageNambersInMarginsInsertGallery PageNumberFieldInsertGallery	六种网页预览分别验收
+N11	插入	页码	总页数与当前页数字段	待核	P1		FieldInsert	核PAGE与NUMPAGES分页更新
+N12	插入	页码	编号格式、续节与开始值	待核	P1		PageNumberFormat	首页、奇偶页和分节重排
+N13	插入	页面	封面库、保存选择与删除封面	待核	P2		CoverPageInsertGallery CoverPageRemove SaveSelectionToCoverPageGallery	不误删正文首段
+N14	插入	链接	书签创建、跳转与删除	待核	P2		BookmarkInsert	重名、锚点移动和引用失效
+N15	插入	文本	横排与竖排文本框	待核	P2		TextBoxInsertGallery TextBoxInsert TextBoxInsertVerticalWord	核边界和旋转后编辑
+N16	插入	文本	首字下沉	待核	P2		DropCapInsertGallery DropCapOptionsDialog	下沉行数和距正文距离
+N17	插入	文本	艺术字与文字效果	待核	P2		WordArtInsertGallery WordArtInsertGalleryClassic	旧格式重新编辑
+N18	插入	文本	文档部件、自动图文集和管理器	待核	P2		QuickPartsInsertGallery AutoTextGallery BuildingBlocksOrganizer	共享范围与源模板
+N19	插入	文本	日期、时间与文件正文	待核	P2		DateAndTimeInsert TextFromFileInsert	核动态日期和静态文本
+N20	插入	文本	签名行、对象嵌入	待核	P3		SignatureLineInsert OleObjectInsertMenu	区分外部链接、嵌入与图片
+N21	插入	插图	屏幕截图、屏幕剪辑	待核	P3		ScreenshotInsertGallery ScreenClipping	仅核入口和取消
+N22	插入	符号	更多符号、数字、特殊空格	待核	P2		SymbolsDialog InsertNumberAlternate InsertEmSpace InsertEnSpace	Unicode与断行
+N23	插入	协作	共享清单、表格与任务组件	待核	P3		LoopChecklist LoopTable LoopTaskList	宿主身份与外部服务范围
+L01	布局	页面	页边距图库与自定义	部分	P1	Layout:1	MarginsCustomMargins PageMarginsGallery	常规、窄、中等、宽、Office 2003；自定义由px改厘米显示，核四边换算
+L02	布局	页面	纵横方向、纸张大小	部分	P1	Layout:2-3	PageSetupDialog PageOrientationGallery PageSizeGallery	保留A3/B5，补法定、行政、自定义宽高与尺寸图示，核Letter精度
 L03	布局	分栏	一、二、三栏	部分	P1	Layout:4	ColumnsDialog	补左右预设、等宽开关、栏宽间距与分隔线，切换后保持光标可见
 L04	布局	分隔符	分页、段前分页、水平线	部分	P1	Layout:5	BreaksGallery	网页有页面和列，核分栏符与节范围，勿混淆段前分页
 L05	布局	行号	连续、每页、每节、段落例外、选项	待核	P2	Layout:6	LineNumbersMenu LineNumbersOptionsDialog	起始、距正文、间隔、未启用置灰，核预览打印
 L06	布局	段落	缩进与段前后快捷输入	部分	P1	Layout:7-18		四组步进控件标签不全，逐个核实顺序与单位
 L07	布局	页面外观	水印、底色、页面边框	部分	P2	Layout:19-20		本地有水印底色，页面边框另核
+L08	布局	分节	分节符与连续分节	待核	P1		SectionBreakInsert BreakInsertDialog	跨节方向、栏数和重排
+L09	布局	排版	自动与手动断字	待核	P2		HyphenationMenu HyphenationAutomatic HyphenationManual	混合语言与禁止断字
+L10	布局	排版	页面文字方向	待核	P2		TextDirectionGalleryWord TextDirectionOptionsDialog	竖排后页眉和表格
 C01	引用	目录	按标题生成静态项目列表	部分	P0	Insert:7 References:1	TableOfContentsGallery TableOfContentsUpdate TableOfContentsRemove	无标题也应显示占位，提供更新、设置、删除；排除自身，核页码、引导符、链接及级别
 C02	引用	注释	脚注、编辑与前后跳转	部分	P0	References:2 View:10	FootnoteInsert FootnoteEndnoteDialog	当前按方括号计数并追加文末，需按锚点排序，底部编辑区可见，核格式及分页
 C03	引用	注释	尾注、跳转与编号	部分	P1	References:3 View:11	EndnoteInsertWord	脚注与尾注分开编号，文末或节末另核
 C04	引用	引文	来源、作者、标题、年份、出版物或网址、插入与更新、生成书目	部分	P1	References:4	CitationInsert BibliographyManageSources BibliographyStyle	网页抽查看到Mendeley、RefWorks和更多加载项，保留本地原生路径，核文内与文末制式一致
 C05	引用	编号	题注、交叉引用、图表目录	待核	P1		CaptionInsert CrossReferenceInsert TableOfFiguresUpdate	图下表上、公式右编号、文献序号以稳定目标关联，移动删除后更新
 C06	引用	索引	索引项、索引与引证目录	待核	P3		IndexMarkEntry IndexInsert TableOfAuthoritiesInsert	桌面扩展，先评估域兼容
-R01	审阅	检查	编辑器、重复词、空格、标点、字数、辅助功能	部分	P2	Home:43 Review:1-7		内置规则与完整拼写语法服务分开，核定位与选区计数
+C07	引用	域	插入、编辑、代码与底纹	待核	P1		FieldInsert EditField FieldCodesToggle FieldShading	代码与结果分开存储
+C08	引用	域	更新、锁定、解锁与解除链接	待核	P1		FieldsUpdate FieldsLock FieldsUnlock FieldsUnlink	解除前保留当前结果
+C09	引用	域	前后定位	待核	P2		FieldNext FieldPrevious	嵌套域选区
+C10	引用	目录	标记条目、添加级别、重建	待核	P2		TableOfContentsMarkEntry TableOfContentsAddTextGallery TableOfContentsRebuild	自定义条目与大纲同步
+C11	引用	目录	设置、更新与删除	待核	P1		TableOfContentsDialog TableOfContentsUpdate TableOfContentsRemove	更新页码与整个目录分别测试
+C12	引用	脚注	分隔符与延续说明	待核	P2		FootnoteSeparatorWord FootnoteContinuationNotice FootnoteContinuationSeparator	长注跨页
+C13	引用	注释	脚注尾注转换与编号选项	待核	P1		FootnotesConvertAll EndnoteOrFootnoteConvert FootnoteEndnoteOptions	同一引用只转换一次
+C14	引用	文献	新来源与占位符	待核	P2		BibliographyAddNewSource BibliographyAddNewPlaceholder	补全来源后引用一致
+C15	引用	文献	样式切换与书目生成	待核	P1		BibliographyStyle BibliographyGallery BibliographyInsert	数字与作者年份制切换
+C16	引用	题注	题注编号与章节号	待核	P1		CaptionInsert InsertCaptionNumbering	插图移动后更新序号
+C17	引用	题注	图表目录插入和更新	待核	P1		TableOfFiguresInsert TableOfFiguresUpdate	按标签过滤和跳转
+C18	引用	引用	交叉引用与目标更新	待核	P1		CrossReferenceInsert FieldsUpdate	编号、全文、页码、失效提示
+C19	引用	索引	标记与建立索引	待核	P2		IndexMarkEntry IndexInsert IndexUpdate	中文排序和页码范围
+C20	引用	引证	引证类别、标记与更新	待核	P2		CitationMark TableOfAuthoritiesEditCategory TableOfAuthoritiesUpdate	法律引证与普通书目分开
+R01	审阅	检查	编辑器、重复词、空格、标点、字数、辅助功能	部分	P2	Home:43 Review:1-7	WordCount WritingAssistanceCheckDocument	内置规则与完整拼写语法服务分开，核定位与选区计数
 R02	审阅	语言	翻译、校对语言	待核	P3	Review:9-10	TranslateMenu SetLanguage	区分选区、全文与语言可用性
 R03	审阅	批注	新建、回复、解决、重开、筛选	部分	P1	Insert:10 Review:8,11-17	ReviewNewComment	核已读、删除、前后导航、锚点和原生批注保留
 R04	审阅	跟踪	关闭、针对所有人、只是我的	回归	P0	Review:19	ReviewTrackChangesMenu	核作用范围是否跨会话生效，客户端选项不得提升权限
@@ -55,26 +110,71 @@ R07	审阅	互通	DOCX插入删除与作者	回归	P0			核段落、单元格和
 R08	审阅	版本	记录、筛选、下载、命名、恢复与审阅流程	回归	P1			恢复归档、历史关联、旧会话拦截
 R09	审阅	对比	比较文档与合并修订	待核	P3		ReviewCompareTwoVersions ReviewCombineRevisions	桌面命令，与协作冲突处理分开
 R10	审阅	同步	远程光标、选区、草稿冲突、撤销重做	回归	P0			断线重试、幂等、保留同事改动、光标不入历史
+R11	审阅	校对	同义词与拼写语法	待核	P2		Thesaurus SpellingAndGrammar QuickCheckSpelling	语言切换和忽略
+R12	审阅	中文	简繁转换与选项	待核	P2		TranslateToSimplifiedChinese TranslateToTraditionalChinese ChineseTranslationDialog	选区外保持原样
+R13	审阅	批注	删除本条、显示项、已解决与全部	待核	P2		ReviewDeleteComment ReviewDeleteAllCommentsShown DeleteAllResolvedComments ReviewDeleteAllCommentsInDocument	过滤后明确范围
+R14	审阅	批注	上一条、下一条与上下文窗格	待核	P2		ReviewPreviousCommentWord ReviewNextCommentWord ShowCommentsContextualView ShowCommentsPane	回到原文锚点
+R15	审阅	跟踪	全员、个人和锁定	待核	P1		RevisionsTrackEveryone RevisionsTrackMine RevisionsLockTracking	两个用户独立开关
+R16	审阅	标记	显示插删、格式和指定审阅人	待核	P1		ReviewShowInsertionsAndDeletions ReviewShowFormatting ReviewShowReviewersMenu	不改变待决内容
+R17	审阅	标记	气泡、嵌入显示与仅格式	待核	P1		ReviewShowRevisionsInBalloons ReviewShowRevisionsInline ReviewShowOnlyCommentsAndFormattingInBaloons	同页重叠与点击定位
+R18	审阅	标记	垂直和水平审阅窗格	待核	P2		ReviewReviewingPaneVertical ReviewReviewingPaneHorizontal ReviewChangeTrackingOptions	列表、气泡及正文联动
+R19	审阅	决策	接受当前、可见、全部及停止跟踪	待核	P1		ReviewAcceptChange ReviewAcceptAllChangesShown AcceptAllChangesInDocAndStopTracking	停止范围与冲突保留
+R20	审阅	决策	拒绝当前、可见、全部及停止跟踪	待核	P1		ReviewRejectChange ReviewRejectAllChangesShown RejectAllChangesInDocAndStopTracking	过期与撤回
+R21	审阅	保护	限制编辑、锁定与释放	待核	P2		ReviewRestrictFormatting ApplyCoAuthoringLock ReleaseAllMyLocks	以宿主授权为准
+R22	审阅	无障碍	检查与替换文字窗格	待核	P2		AccessibilityChecker AltTextPaneRibbon	图片和表格定位
 V01	视图与帮助	阅读	单独页面、阅读视图、沉浸式阅读器	部分	P2	View:1-3		网页有播放、语音、字号间距主题、音节词性、行焦点、图词典、翻译与练习，按语言核禁用
 V02	视图与帮助	缩放	滑块、预设、100%、适合宽度	回归	P1	View:6	ZoomDialog ZoomPageWidth	固定比例与自动适宽对照，开关侧栏后还原
-V03	视图与帮助	导航	标尺、拖动边距、导航窗格、深色模式	回归	P1	View:7-8,12		左侧定位，改名与大纲层级同步
+V03	视图与帮助	导航	标尺、拖动边距、导航窗格、深色模式	回归	P1	View:7-8,12	DarkModeOn NavigationPaneShowHide	左侧定位，改名与大纲层级同步
 V04	视图与帮助	帮助	快捷键、设置、辅助功能、许可	部分	P2	Help:1-5		网页另有反馈、支持、新增功能，独立维护本产品帮助
+V05	视图与帮助	视图	打印、网页、大纲、草稿	待核	P2		ViewPrintLayoutView ViewWebLayoutView ViewOutlineView ViewDraftView	切换不改变正文
+V06	视图与帮助	视图	专注、阅读与背景	待核	P2		ViewFocusModeView ViewFullScreenReadingView ColorPickerFocusModeBackground	退出时恢复原状态
+V07	视图与帮助	页面移动	纵向、并排、单页与多页	待核	P2		VerticalPageMovement TwoPageMode ZoomOnePage ZoomTwoPages	页码和光标同步
+V08	视图与帮助	显示	网格线、标尺、导航	待核	P2		ViewRulerWord ViewGridlines NavigationPaneShowHide	分开记忆偏好
+V09	视图与帮助	窗口	新建、拆分、排列与并排滚动	待核	P2		WindowNew WindowSplit WindowsArrangeAll WindowSideBySideSynchronousScrolling	多视图独立光标
+V10	视图与帮助	阅读器	列宽、页色与文本间距	待核	P2		LearningToolsWebViewColumnWidthMenu LearningToolsWebViewPageColorMenu LearningToolsTextSpacing	仅改变阅读排版
+V11	视图与帮助	阅读器	行焦点、音节、朗读	待核	P2		LineFocusMenu LearningToolsSyllables ReadAloud	语音与语言不可用提示
+V12	视图与帮助	大纲	升降级、正文、移动	待核	P2		OutlinePromote OutlineDemote OutlineDemoteToBodyText OutlineMoveUp OutlineMoveDown	子树整体移动
+V13	视图与帮助	大纲	折叠、展开与显示级别	待核	P2		OutlineCollapse OutlineExpand OutlineShowLevel OutlineShowFirstLineOnly	结构与导航一致
+V14	视图与帮助	大纲	主控文档与子文档	待核	P3		MasterDocumentCreateSubdocument MasterDocumentInsertSubdocument MasterDocumentUnlinkSubdocument	仅评估兼容性
 T01	表格	样式	五个预设与六项样式选项	部分	P1	Table:1-11		网页普通、网格、清单三组图库与清除，核标题/汇总、首末列、镶边
 T02	表格	外观	边框、单元格底纹	待核	P2	Table:12-14		区分段落边框、整表样式和单格格式
 T03	表格	选择	表格、行、单元格、矩形拖选	部分	P1	Table:15	TableSelectMenu TableColumnSelect	当前选择菜单未列整列，核跨合并范围、Tab与方向键
-T04	表格	删除	行、列、整表	部分	P1	Table:16	CellsDelete	补删单元格居中弹窗，向左、向上、整行、整列，核选区和撤销
-T05	表格	插入	上下行、左右列	回归	P1	Table:17	TableInsertCellsDialog	核跨合并插行、删除起始行、表尾Tab及移位插格
+T04	表格	删除	行、列、整表	部分	P1	Table:16	CellsDelete TableColumnsDelete TableRowsDelete TableDelete	补删单元格居中弹窗，向左、向上、整行、整列，核选区和撤销
+T05	表格	插入	上下行、左右列	回归	P1	Table:17	TableInsertCellsDialog TableRowsInsertAboveWord TableRowsInsertBelowWord TableColumnsInsertLeft TableColumnsInsertRight	核跨合并插行、删除起始行、表尾Tab及移位插格
 T06	表格	合并	向右、向下、矩形、纵横混合	回归	P0	Table:18	MergeCells	校验跨度、邻格内容与vMerge续行，重开后无重复
 T07	表格	拆分	列行输入、取消与确定	回归	P0	Table:19	SplitCells	普通格网页默认2×1，两行合并样本2×2，改1×2后内容在上格
 T08	表格	尺寸	最小行高、列宽、分布行列	待核	P1	Table:20-26	TableRowHeight TableColumnWidth TableRowsDistribute TableColumnsDistribute	核步进单位、合并格与超页边界
 T09	表格	数据	对齐、排序、保留首行	部分	P1	Table:27-29		核纵向对齐、合并时限制与标题行
 T10	表格	跨页	固定行、取消固定行、表格替换文字	待核	P2	Table:30-32		核固定与重复表头区别，检查打印和无障碍
 T11	表格	转换	拆分表格、文字互转、自动调整	待核	P3		TableSplitTable TableAutoFitMenu	桌面扩展，核相邻同宽表识别
-I01	图片	环绕	嵌入、四周左/右、衬于下方、浮于上方、上下型	回归	P0		TextWrapGallery TextWrappingBehindText TextWrappingInFrontOfText	网页抽查前五种，保留本地上下型，核文字重排与层叠
+T12	表格	绘制	绘制表格、擦除与网格线	待核	P2		TableDrawTable TableEraser TableShowGridlines	网格线不打印
+T13	表格	属性	表、行、列与单元格选项	待核	P2		TablePropertiesDialog TableCellOptions TableOptionsDialog TableWrapping	复测四边间距与环绕
+T14	表格	转换	文字转表格与表格转文本	待核	P2		ConvertTextToTable ConvertTableToText	分隔符和空值保留
+T15	表格	尺寸	内容自适应、窗口自适应、固定列宽	待核	P1		TableAutoFitContents TableAutoFitWindow TableAutoFitFixedColumnWidth	插图与长词
+T16	表格	表头	跨页重复标题	待核	P1		TableRepeatHeaderRows	多行表头不可复制正文
+T17	表格	数据	表格公式	待核	P2		TableFormulaDialog	上方求和、数字格式与更新
+T18	表格	样式	修改、新建与清除	待核	P2		TableStyleModify NewTableStyleWord TableStyleClear	清除后结构保留
+T19	表格	边框	取样、样式、线宽和画笔	待核	P2		TableSampleBorder TableDrawBorderPenStyle TableDrawBorderPenWeight TablePaintBorder	相邻边冲突
+T20	表格	对齐	九宫格、文字方向	待核	P2		TextDirection TableCellAlignTopLeft TableCellAlignMiddleCenter TableCellAlignBottomRight	合并后对齐
+T21	表格	导航	前后单元格	待核	P1		TableCellNext TableCellPrevious	跳过续行并检查表尾
+T22	表格	插入	快速表格与电子表格	待核	P2		QuickTablesInsertGallery TableExcelSpreadsheetInsert	区分原生表和嵌入对象
+I01	图片	环绕	嵌入、四周左/右、衬于下方、浮于上方、上下型	回归	P0		TextWrapGallery TextWrappingBehindText TextWrappingInFrontOfText TextWrappingInLineWithText TextWrappingSquare	网页抽查前五种，保留本地上下型，核文字重排与层叠
 I02	图片	位置	浮动拖动、对齐、底层命中	回归	P0			75/100/150%跨页滚动、Esc、远端删除、一次提交与回滚
-I03	图片	尺寸	八柄、预设、纵横比、旋转	回归	P1			检查手柄命中、角度、大小输入与撤销
+I03	图片	尺寸	八柄、预设、纵横比、旋转	回归	P1		ShapeHeight ShapeWidth ObjectRotateGallery	检查手柄命中、角度、大小输入与撤销
 I04	图片	外观	边框、裁剪、重置、图片属性	部分	P1		PictureCrop	网页格式窗格有透明度、四边偏移、旋转角度，核原图保留与样式图库
 I05	图片	操作	复制、替换文字、删除	回归	P2			选中对象右键与导出无障碍描述
+I06	图片	调整	校正、亮度、对比与锐化	待核	P2		PictureCorrectionsDialog PictureBrightnessAndContrastGallery PictureSharpenSoftenGallery	与原图比较
+I07	图片	调整	饱和度、色温、重新着色	待核	P2		PictureSaturationGallery PictureColorTempertatureGallery PictureRecolorGallery	保留透明通道
+I08	图片	调整	艺术效果、透明度与删除背景	待核	P2		PictureArtisticEffectsGallery PictureTransparencyGallery PictureBackgroundRemoval	取消恢复
+I09	图片	文件	压缩、更换和重置	待核	P2		PicturesCompress PictureChangeFromFile PictureChangeFromClipboard PictureResetAndSize	保留锚点和替换文字
+I10	图片	样式	图库、轮廓和效果	待核	P2		PictureStylesGallery OutlineWeightGallery PictureEffectsMenu	打印样式与导出
+I11	图片	裁剪	形状、宽高比、填充与适应	待核	P2		PictureShapeGallery PictureCropAspectRatioMenu PictureFillCrop PictureFitCrop	核原图和裁剪框
+I12	图片	位置	随文字移动与页面固定	待核	P1		MoveObjectWithText FixObjectPositionOnPage LayoutOptionsDialogPosition	插段和缩放后坐标
+I13	图片	环绕	紧密、穿越与上下型	待核	P2		TextWrappingTight TextWrappingThrough TextWrappingTopAndBottom	轮廓与行高
+I14	图片	层级	上移、置顶、下移、置底	待核	P2		ObjectBringForward ObjectBringToFront ObjectSendBackward ObjectSendToBack	重叠对象选择
+I15	图片	组合	组合、取消和重新组合	待核	P2		ObjectsGroup ObjectsUngroup ObjectsRegroup	组合坐标可逆
+I16	图片	对齐	参照页边距、选中对象和分布	待核	P2		ObjectsAlignRelativeToMargin ObjectsAlignSelectedSmart AlignDistributeHorizontally AlignDistributeVertically	三对象混合大小
+I17	图片	辅助	对齐参考线、网格与吸附	待核	P2		AlignmentGuides GridSettings	精确定位和缩放
 E01	公式	面板	插入、双击更新、最近、符号、结构、常用公式	回归	P0	Insert:13	EquationInsertNew EquationSymbolsInsertGallery	宽屏侧栏与窄屏底部面板，原位更新不重复
 E02	公式	结构	上下标、左标、分数、根式	回归	P1		EquationScriptGallery EquationFractionGallery EquationRadicalGallery	嵌套分式、任意次根与空槽往返
 E03	公式	结构	括号、突出、上下线、向量	回归	P1		EquationDelimiterGallery EquationAccentGallery	大小伸缩、单双竖线、重音位置
@@ -82,4 +182,42 @@ E04	公式	结构	大型运算符、函数、积分	回归	P1		EquationLargeOper
 E05	公式	结构	极限和对数、运算符、矩阵	回归	P1		EquationLimitGallery EquationOperatorGallery EquationMatrixGallery	网页运算符子模板仍待采，矩阵按桌面补测
 E06	公式	编辑	槽位点击、键盘切换、撤销重做、清空、预览	回归	P0			Tab反向、方向键、删除、粘贴、IME、选区过期与并发
 E07	公式	互通	结构化输入、MathML显示、OMML导入导出	部分	P0		EquationLaTexFormat EquationUnicodeFormat EquationConvert	区分语法子集与完整转换，须在Word继续编辑并重存
+E08	公式	转换	当前或全部转专业/线性	待核	P2		EquationProfessionalOne EquationLinearOne EquationProfessionalAll EquationLinearAll	嵌套公式不丢结构
+E09	公式	公式库	墨迹公式、保存选择与选项	待核	P2		InkEquation SaveSelectionToEquationGallery EquationOptions	手写识别和保存范围
 X01	待辨认	无标签	开始及视图未命名控件	待核	P2	Home:6 View:4-5		按相邻标签、可访问名称和展开前后状态辨认，不推测功能
+B01	页眉页脚	样式	页眉页脚库、删除与保存	待核	P2		HeaderInsertGallery FooterInsertGallery HeaderFooterRemoveHeaderWord HeaderFooterRemoveFooterWord	不能连带删除正文
+B02	页眉页脚	导航	页眉页脚切换、前后节与关闭	待核	P2		GoToHeader GoToFooter HeaderFooterPreviousSection HeaderFooterNextSection HeaderFooterClose	退出后恢复正文位置
+B03	页眉页脚	节	链接上一节	待核	P1		HeaderFooterLinkToPrevious	取消链接后两节独立
+B04	页眉页脚	节	首页不同、奇偶页不同	待核	P1		HeaderFooterDifferentFirstPageWord HeaderFooterDifferentOddEvenPageWord	奇偶相位和空首页
+B05	页眉页脚	位置	上下边距、对齐制表位	待核	P2		HeaderFooterPositionHeaderFromTop HeaderFooterPositionFooterFromBottom InsertAlignmentTab	纸张变化时不溢出
+B06	页眉页脚	显示	正文显示与文档属性	待核	P2		HeaderFooterShowDocumentText PropertyInsert	隐藏正文不改变文档
+D01	设计	主题	浏览、保存、应用与还原	待核	P2		ThemesGallery ThemeBrowseForThemes ThemeSaveCurrent ThemeResetFromTemplate	核主题色引用与直接格式
+D02	设计	主题	配色、字体与效果	待核	P2		ThemeColorsGallery ThemeFontsGallery ThemeEffectsGallery	中文字体回退
+D03	设计	文档格式	样式集、段落间距、设为默认	待核	P2		QuickStylesSets QuickStylesSetAsDefault ParagraphSpacingCustom	核文档与模板范围
+D04	设计	背景	自定义水印、删除与图库	待核	P2		WatermarkGallery WatermarkCustomDialog WatermarkRemove	核所有节和打印
+D05	设计	背景	页面颜色、填充效果和页面边框	待核	P2		PageColorPicker PageColorFillEffects PageBorderAndShadingDialog	核首页例外和边距
+A01	绘图与对象	墨迹	笔库、颜色、粗细与橡皮	待核	P3		PensGallery2 InkColorPicker2 LineThickness2 InkEraserMenu	触控与撤销
+A02	绘图与对象	墨迹	套索、标尺与画布	待核	P3		LassoSelect ShowRulerStencil InsertInkDrawingCanvas	画布坐标和笔迹选区
+A03	绘图与对象	墨迹	数学转换与回放	待核	P3		SelectionToMathConvert Replay	区分墨迹与可编辑公式
+A04	绘图与对象	插图	形状、画布、图标	待核	P3		GalleryAllShapesAndCanvas DrawingCanvasInsert IconInsertFromFile	大小、填充和描边
+A05	绘图与对象	插图	三维模型	待核	P3		Insert3DModelFromFile Insert3DModelFromOnline	静态预览与兼容提醒
+A06	绘图与对象	关系图	添加节点、升降级、文本窗格	待核	P3		SmartArtInsert SmartArtAddShape SmartArtPromote SmartArtDemote SmartArtTextPane	层级同步
+A07	绘图与对象	关系图	版式、颜色、样式与重置	待核	P3		SmartArtLayoutGallery SmartArtChangeColorsGallery SmartArtStylesGallery SmartArtResetGraphic	文本不丢失
+A08	绘图与对象	图表	插入、类型与布局	待核	P3		ChartInsert ChartChangeType ChartLayoutGallery ChartStylesGallery	类别和数据保留
+A09	绘图与对象	图表	数据源、编辑与刷新	待核	P3		ChartEditDataSource ChartShowDataGrid ChartSwitchRowColumn ChartRefresh	不自动连接外部源
+A10	绘图与对象	图表	轴、标题、图例与标签	待核	P3		ChartAxesGallery ChartTitle ChartLegend ChartDataLabel	打印与布局
+A11	绘图与对象	图表	趋势线、误差线和网格线	待核	P3		ChartTrendline ChartErrorBars ChartGridlinesGallery	核图表类型限制
+M01	邮件	创建	信封、中文信封与标签	待核	P3		EnvelopesAndLabelsDialog EnvelopeChineseDialog LabelsDialog	纸张和收件位置
+M02	邮件	合并	信函、邮件、目录与向导	待核	P3		MailMergeStartLetters MailMergeStartEmail MailMergeStartDirectory MailMergeWizard	仅用模拟收件人
+M03	邮件	数据	收件人列表与编辑	待核	P3		MailMergeSelectRecipients MailMergeCreateList MailMergeRecipientsEditList	空字段和筛选
+M04	邮件	域	地址块、问候语与合并域	待核	P3		MailMergeAddressBlockInsert MailMergeGreetingLineInsert MailMergeMergeFieldInsert	多语言姓名
+M05	邮件	规则	匹配、条件与更新标签	待核	P3		MailMergeMatchFields MailMergeRules MailMergeUpdateLabels	缺少字段反馈
+M06	邮件	预览	切换记录、查找与错误检查	待核	P3		MailMergeResultsPreview MailMergeGoToRecord MailMergeFindRecipient MailMergeAutoCheckForErrors	空列表和边界
+M07	邮件	输出	合并到文档、打印或邮件	待核	P3		MailMergeMergeToDocument MailMergeMergeToPrinter MailMergeMergeToEMail	不实际发送
+K01	开发工具与扩展	宏	查看、录制和安全设置	待核	P3		VisualBasic MacroRecordOrStop MacroSecurity	仅记录兼容范围，不运行外部宏
+K02	开发工具与扩展	扩展	加载项与管理器	待核	P3		AddInManager ComAddInsDialog OfficeExtensionsDialog	核隔离和授权范围
+K03	开发工具与扩展	内容控件	文本、富文本与图片	待核	P3		ContentControlText ContentControlRichText ContentControlPicture	占位与编辑边界
+K04	开发工具与扩展	内容控件	复选框、组合框和下拉	待核	P3		ContentControlCheckBox ContentControlComboBox ContentControlDropDownList	值和显示文字
+K05	开发工具与扩展	内容控件	日期、重复节和文档部件	待核	P3		ContentControlDate ContentControlRepeating ContentControlBuildingBlockGallery	复制与绑定
+K06	开发工具与扩展	内容控件	设计模式、属性、组合	待核	P3		DesignMode ControlProperties ContentControlsGroup ContentControlsUngroup	核锁定和删除
+K07	开发工具与扩展	映射	XML映射与模板	待核	P3		ToggleXmlMappingPane DocumentTemplate	未支持内容保留或告警

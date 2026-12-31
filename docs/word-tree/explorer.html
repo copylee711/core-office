@@ -15,8 +15,19 @@ small,p{color:#495e70}p{margin:5px 0}small{font-size:13px}a{color:#135797;margin
 <div class="tools"><input aria-label="搜索" type="search" placeholder="搜索节点、名称、命令 ID 或差距"><select aria-label="分支"></select>
 <label><input type="checkbox">有截图</label><button id="fold">全部折叠</button></div></header>
 <p id="hint"></p><main></main>
+<script src="records.js"></script>
+<script src="../../output/tree/photos.js"></script>
 <script>
-const data=/*DATA*/[]
+const data=window.wordRecords
+if(!data?.[0]?.length){
+ document.querySelector('main').textContent='未加载功能树。请将 records.js 与本页放在同一目录，或在仓库根目录运行 uv run python scripts/word_tree.py。'
+ throw Error('Missing Word records')
+}
+for(const [i,group] of data.entries()) for(const r of group)r[6]=(i===0&&window.wordPhotos?.[r[1]])||[]
+if(!window.wordPhotos){
+ const label=document.querySelector('[type=checkbox]').parentElement
+ label.querySelector('input').disabled=true;label.append('（需先运行 scripts/word_tree.py）')
+}
 const $=s=>document.querySelector(s), main=$('main'), query=$('input'), branch=$('select'), pics=$('[type=checkbox]')
 let mode=0
 function add(parent,tag,str=''){const el=document.createElement(tag);el.textContent=str;parent.append(el);return el}
@@ -25,7 +36,7 @@ function choose(i,term=''){
  document.querySelectorAll('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
  branch.replaceChildren(new Option('全部分支',''))
  for(const tab of new Set(data[i].map(r=>r[0])))branch.add(new Option(tab,tab))
- $('#hint').textContent=['回归表示已有代码、仍需实测。截图来自历史样本，点击可看原图。','简化功能区快照。点击编号查看 Core 差距。','每行对应原表一个位置。含容器、重复入口和未命名控件。','Writer 主菜单的 UNO 路径，仅作分类参考。'][i]
+ $('#hint').textContent=['回归表示已有代码、仍需实测。截图来自历史样本，点击可看原图。','简化功能区快照。点击编号查看 Core 差距。','中文名称来自本机 Word。可搜索菜单、命令 ID 和 Core 编号，展开查看所有位置。','Writer 主菜单的 UNO 路径，仅作分类参考。'][i]
  draw()
 }
 function draw(){
@@ -42,14 +53,23 @@ function draw(){
  }
  $('#count').textContent=n+' / '+data[mode].length
  if(!n)add(main,'p','未找到匹配记录。可切换来源或清空过滤条件。')
- const expand=n<=200
+ const expand=mode===0||n<=200
  $('#fold').textContent=expand?'全部折叠':'全部展开'
  for(const [tab,rows] of groups){
   const section=add(main,'details');add(section,'summary',tab+' · '+rows.length)
   function populate(){
    if(!section.open||section.children.length>1)return
+   const branches=new Map()
    for(const [,ids,title,status,note,meta,photos] of rows){
-    const a=add(section,'article')
+    let host=section
+    if(mode===2&&rows.length>12&&note){
+     const path=note.split(' › ')[0]
+     if(!branches.has(path)){
+      const sub=add(section,'details');add(sub,'summary',path);sub.open=expand||$('#fold').textContent==='全部折叠';branches.set(path,sub)
+     }
+     host=branches.get(path)
+    }
+    const a=add(host,'article')
     for(const id of ids.split(' ').filter(Boolean)){
      const link=add(a,'a',id);link.href='#'+id
      link.onclick=e=>{e.preventDefault();location.hash=id;choose(0,id);scrollTo(0,0)}
@@ -71,7 +91,7 @@ function draw(){
   section.ontoggle=populate;section.open=expand;populate()
  }
 }
-;['Core','Word 网页版','Word 桌面版','Writer'].forEach((name,i)=>add($('nav'),'button',name).onclick=()=>{history.replaceState(null,'',location.pathname);choose(i)})
+;['Core','Word 网页版','Word 桌面版','Writer'].forEach((name,i)=>add($('nav'),'button',name).onclick=()=>{history.replaceState(null,'',location.href.split('#')[0]);choose(i)})
 query.oninput=branch.onchange=pics.onchange=draw
 $('#fold').onclick=()=>{const open=$('#fold').textContent==='全部展开';document.querySelectorAll('details').forEach(d=>d.open=open);$('#fold').textContent=open?'全部折叠':'全部展开'}
 onhashchange=()=>choose(0,location.hash.slice(1))
