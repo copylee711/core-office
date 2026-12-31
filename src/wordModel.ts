@@ -311,6 +311,7 @@ export const schema = new Schema({
         py: { default: '' },
         rot: { default: '' },
         crop: { default: '' },
+        transp: { default: '' },
         imgBorder: { default: '' },
         imgAlign: { default: '' },
       },
@@ -346,6 +347,9 @@ export const schema = new Schema({
         if (a.crop && /^\d{1,2},\d{1,2},\d{1,2},\d{1,2}$/.test(a.crop) && a.crop !== '0,0,0,0') {
           const [t, r, b, l] = a.crop.split(',')
           css.push(`clip-path:inset(${t}% ${r}% ${b}% ${l}%)`)
+        }
+        if (a.transp && Number(a.transp) > 0) {
+          css.push(`opacity:${((100 - Math.min(95, Number(a.transp))) / 100).toFixed(2)}`)
         }
         if (a.imgBorder && /^#[0-9a-f]{6}:[1-6]$/i.test(a.imgBorder)) {
           const [col, bw] = a.imgBorder.split(':')

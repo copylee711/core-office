@@ -66,6 +66,7 @@ RUN = {
     "py": r"-?\d{1,4}",
     "rot": r"-?(?:360|[12]?\d{1,2}|3[0-5]\d)",
     "crop": r"\d{1,2},\d{1,2},\d{1,2},\d{1,2}",
+    "transp": r"[1-9]\d?",
     "imgBorder": r"#[0-9a-fA-F]{6}:[1-6]",
     "imgAlign": r"left|center|right",
     "bold": "1|0",
@@ -98,6 +99,7 @@ LABELS = {
     "py": "垂直位置",
     "rot": "图片旋转",
     "crop": "图片裁剪",
+    "transp": "图片透明度",
     "imgBorder": "图片边框",
     "imgAlign": "图片对齐",
     "align": "对齐",
@@ -388,11 +390,14 @@ def validate(model):
                     "py",
                     "rot",
                     "crop",
+                    "transp",
                     "imgBorder",
                     "imgAlign",
                 )
             ):
                 require("img" in r)
+            if "transp" in r:
+                require(1 <= int(r["transp"]) <= 95)
             if "crop" in r:
                 ct, cr, cb, cl = map(int, r["crop"].split(","))
                 require(ct + cb < 90 and cl + cr < 90)

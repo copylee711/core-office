@@ -54,3 +54,11 @@ T06 T07	Core	拆分单元格弹窗宽屏	table-split-1440.png
 T06 T07	Core	拆分单元格弹窗窄屏	table-split-390.png
 T08	Core	表格行高列宽宽屏	table-size-1440.png
 T08	Core	表格行高列宽窄屏	table-size-390.png
+I01 I02	Core	浮动图片与手柄宽屏	image-floating-1440.png
+I01 I02	Core	浮动图片与手柄窄屏	image-floating-390.png
+I03 I04 I05	Core	图片属性与旋转裁剪透明宽屏	image-format-1440.png
+I03 I04 I05	Core	图片属性与旋转裁剪透明窄屏	image-format-390.png
+E01 E06	Core	公式空槽与结构库宽屏	equation-slots-1440.png
+E01 E06	Core	公式空槽与结构库窄屏	equation-slots-390.png
+E01 E06	Core	公式最近分组宽屏	equation-recent-1440.png
+E01 E06	Core	公式最近分组窄屏	equation-recent-390.png

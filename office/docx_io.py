@@ -339,6 +339,11 @@ def _paragraph(p, warnings, numbers, paper, rev_mode="base", rev_log=None):
                                 else 1
                             )
                             item["imgBorder"] = f"#{clr_val.upper()}:{bw}"
+                    alpha = el.xpath(".//a:blip/a:alphaModFix/@amt")
+                    if alpha and alpha[0].isdigit():
+                        tr_pct = round(100 - int(alpha[0]) / 1000)
+                        if 1 <= tr_pct <= 95:
+                            item["transp"] = str(tr_pct)
                 except (
                     KeyError,
                     IndexError,
@@ -830,6 +835,12 @@ def _run(p, r):
                 sf.append(clr)
                 ln.append(sf)
                 sp_pr[0].append(ln)
+        if r.get("transp"):
+            blip_els = inline.xpath(".//a:blip")
+            if blip_els:
+                amf = OxmlElement("a:alphaModFix")
+                amf.set("amt", str((100 - int(r["transp"])) * 1000))
+                blip_els[0].append(amf)
         if r.get("wrap"):
             side = r["wrap"]
             behind = side == "behind"

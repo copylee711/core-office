@@ -1035,6 +1035,7 @@ function selection() {
     word.pictureLock = sel.node.attrs.lock !== '0'
     word.pictureRot = Number(sel.node.attrs.rot || 0)
     word.pictureCrop = sel.node.attrs.crop || '0,0,0,0'
+    word.pictureTransp = Number(sel.node.attrs.transp || 0)
     word.pictureBorder = sel.node.attrs.imgBorder || ''
     word.pictureAlign = sel.node.attrs.imgAlign || ''
   } else word.inPicture = false
@@ -2387,7 +2388,18 @@ async function run(k: string, v = '') {
   }
   if (['math','cite','alt'].includes(k)) return openInsertTool(k)
   if (
-    ['pictureWrap', 'pictureAlign', 'pictureRot', 'pictureCrop', 'pictureBorder', 'pictureLock', 'resetPicture'].includes(k) &&
+    [
+      'pictureWrap',
+      'pictureAlign',
+      'pictureRot',
+      'pictureCrop',
+      'pictureCropSide',
+      'pictureTransp',
+      'pictureHeight',
+      'pictureBorder',
+      'pictureLock',
+      'resetPicture',
+    ].includes(k) &&
     !readonly.value
   ) {
     const s = view.state
@@ -2410,6 +2422,25 @@ async function run(k: string, v = '') {
       attrs.rot = deg ? String(deg) : ''
     } else if (k === 'pictureCrop') {
       attrs.crop = v === '0,0,0,0' ? '' : v
+    } else if (k === 'pictureCropSide') {
+      const [side, rawVal] = v.split('=')
+      const parts = (attrs.crop || '0,0,0,0').split(',').map((n: string) => Number(n) || 0)
+      const idx = { t: 0, r: 1, b: 2, l: 3 }[side]
+      if (idx !== undefined) {
+        const opp = idx === 0 ? 2 : idx === 2 ? 0 : idx === 1 ? 3 : 1
+        const clamped = Math.max(0, Math.min(89 - parts[opp], Math.round(Number(rawVal) || 0)))
+        parts[idx] = clamped
+        attrs.crop = parts.some(Boolean) ? parts.join(',') : ''
+      }
+    } else if (k === 'pictureTransp') {
+      const pct = Math.max(0, Math.min(95, Math.round(Number(v) || 0)))
+      attrs.transp = pct ? String(pct) : ''
+    } else if (k === 'pictureHeight') {
+      const h = Math.max(30, Math.min(999, Math.round(Number(v) || 0)))
+      if (h) {
+        attrs.height = String(h)
+        attrs.lock = '0'
+      }
     } else if (k === 'pictureBorder') {
       attrs.imgBorder = v
     } else if (k === 'pictureLock') {
@@ -2421,6 +2452,7 @@ async function run(k: string, v = '') {
       attrs.lock = ''
       attrs.rot = ''
       attrs.crop = ''
+      attrs.transp = ''
       attrs.imgBorder = ''
       attrs.px = ''
       attrs.py = ''

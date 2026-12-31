@@ -64,6 +64,14 @@ try {
     const { checkTableCases } = await import('./table_cases.mjs')
     await checkTableCases(open, shot, python)
     assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--image-cases')) {
+    const { checkImageCases } = await import('./image_cases.mjs')
+    await checkImageCases(open, shot, python)
+    assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--equation-cases')) {
+    const { checkEquationCases } = await import('./equation_cases.mjs')
+    await checkEquationCases(open, shot, python)
+    assert.deepEqual(errors, [])
   } else await runFullSuite()
   async function runFullSuite() {
   const a = await open('docx')

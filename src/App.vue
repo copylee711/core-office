@@ -3204,20 +3204,130 @@ const rightRailButtons = computed(() =>
             <button :disabled="readonly" @click="word.run('draw')">手绘插图…</button>
           </div>
           <template v-if="word.inPicture">
-            <p>当前选中图片宽度：{{ word.pictureWidth }} px</p>
-            <div class="prop-btns">
-              <button
-                v-for="w in [160, 260, 360, 480]"
-                :key="w"
-                :disabled="readonly"
-                @click="word.run('pictureWidth', String(w))"
+            <div class="prop-group">
+              <b>大小与旋转</b>
+              <label
+                >宽度 (px)
+                <input
+                  type="number"
+                  aria-label="图片宽度"
+                  min="40"
+                  max="999"
+                  :disabled="readonly"
+                  :value="word.pictureWidth"
+                  @change="word.run('pictureWidth', ($event.target as HTMLInputElement).value)"
+              /></label>
+              <label
+                >高度 (px)
+                <input
+                  type="number"
+                  aria-label="图片高度"
+                  min="30"
+                  max="999"
+                  :disabled="readonly"
+                  :value="word.pictureHeight || ''"
+                  placeholder="自动"
+                  @change="word.run('pictureHeight', ($event.target as HTMLInputElement).value)"
+              /></label>
+              <label class="prop-check"
+                ><input
+                  type="checkbox"
+                  :disabled="readonly"
+                  :checked="word.pictureLock"
+                  @change="word.run('pictureLock', ($event.target as HTMLInputElement).checked ? '1' : '0')"
+                />锁定纵横比</label
               >
-                {{ w }}px
-              </button>
+              <label
+                >旋转角度 (°)
+                <input
+                  type="number"
+                  aria-label="图片旋转角度"
+                  min="0"
+                  max="359"
+                  :disabled="readonly"
+                  :value="word.pictureRot"
+                  @change="word.run('pictureRot', ($event.target as HTMLInputElement).value)"
+              /></label>
+            </div>
+            <div class="prop-group">
+              <b>透明度 · {{ word.pictureTransp }}%</b>
+              <input
+                type="range"
+                aria-label="图片透明度"
+                min="0"
+                max="95"
+                step="5"
+                :disabled="readonly"
+                :value="word.pictureTransp"
+                @change="word.run('pictureTransp', ($event.target as HTMLInputElement).value)"
+              />
+            </div>
+            <div class="prop-group">
+              <b>四边裁剪偏移（%，保留原图）</b>
+              <div class="prop-grid-2">
+                <label
+                  v-for="([label, side, idx]) in [
+                    ['上', 't', 0],
+                    ['右', 'r', 1],
+                    ['下', 'b', 2],
+                    ['左', 'l', 3],
+                  ] as const"
+                  :key="side"
+                  >{{ label }}
+                  <input
+                    type="number"
+                    :aria-label="'裁剪' + label"
+                    min="0"
+                    max="85"
+                    :disabled="readonly"
+                    :value="Number((word.pictureCrop || '0,0,0,0').split(',')[idx] || 0)"
+                    @change="word.run('pictureCropSide', side + '=' + ($event.target as HTMLInputElement).value)"
+                  />
+                </label>
+              </div>
+            </div>
+            <div class="prop-group">
+              <b>环绕与边框</b>
+              <label
+                >文字环绕
+                <select
+                  aria-label="图片环绕方式"
+                  :disabled="readonly"
+                  :value="word.pictureWrap"
+                  @change="word.run('pictureWrap', ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">嵌入型</option>
+                  <option value="left">四周型左对齐</option>
+                  <option value="right">四周型右对齐</option>
+                  <option value="behind">衬于文字下方</option>
+                  <option value="front">浮于文字上方</option>
+                  <option value="block">上下型</option>
+                </select></label
+              >
+              <label
+                >图片边框
+                <select
+                  aria-label="图片边框样式"
+                  :disabled="readonly"
+                  :value="word.pictureBorder"
+                  @change="word.run('pictureBorder', ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">无边框</option>
+                  <option value="#185ABD:1">细边框 · 主题蓝</option>
+                  <option value="#185ABD:2">中边框 · 主题蓝</option>
+                  <option value="#185ABD:4">粗边框 · 主题蓝</option>
+                  <option value="#444444:2">深灰边框</option>
+                  <option value="#C42B1C:2">强调红边框</option>
+                </select></label
+              >
+            </div>
+            <div class="prop-btns">
+              <button :disabled="readonly" @click="word.run('alt')">替换文字…</button>
+              <button :disabled="readonly" @click="word.run('resetPicture')">重置图片</button>
               <button :disabled="readonly" class="danger" @click="word.run('delPicture')">删除图片</button>
             </div>
           </template>
-          <p v-else>单击正文中的图片后，可在此调整宽度或删除。</p>
+          <p v-else>单击正文中的图片后，可在此调整大小、旋转、透明度、裁剪、环绕与边框。</p>
         </section>
         <section v-else-if="panel === '页面属性'" class="prop-panel">
           <p>纸张：{{ word.layout.w }} × {{ word.layout.h }} px</p>

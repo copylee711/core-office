@@ -56,6 +56,8 @@ names = [
     "scripts/word_cases.mjs",
     "scripts/paper_cases.mjs",
     "scripts/table_cases.mjs",
+    "scripts/image_cases.mjs",
+    "scripts/equation_cases.mjs",
     "tests/test_store.py",
     "tests/test_word.py",
     "tests/test_paper.py",

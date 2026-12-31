@@ -158,11 +158,11 @@ T19	表格	边框	取样、样式、线宽和画笔	待核	P2		TableSampleBorder
 T20	表格	对齐	九宫格、文字方向	待核	P2		TextDirection TableCellAlignTopLeft TableCellAlignMiddleCenter TableCellAlignBottomRight	合并后对齐
 T21	表格	导航	前后单元格	部分	P1		TableCellNext TableCellPrevious	已验 Tab 跳过 vmerge-continue 续行并落到邻列，Shift+Tab 与表尾加行已覆盖
 T22	表格	插入	快速表格与电子表格	待核	P2		QuickTablesInsertGallery TableExcelSpreadsheetInsert	区分原生表和嵌入对象
-I01	图片	环绕	嵌入、四周左/右、衬于下方、浮于上方、上下型	回归	P0		TextWrapGallery TextWrappingBehindText TextWrappingInFrontOfText TextWrappingInLineWithText TextWrappingSquare	网页抽查前五种，保留本地上下型，核文字重排与层叠
-I02	图片	位置	浮动拖动、对齐、底层命中	回归	P0			75/100/150%跨页滚动、Esc、远端删除、一次提交与回滚
-I03	图片	尺寸	八柄、预设、纵横比、旋转	回归	P1		ShapeHeight ShapeWidth ObjectRotateGallery	检查手柄命中、角度、大小输入与撤销
-I04	图片	外观	边框、裁剪、重置、图片属性	部分	P1		PictureCrop	网页格式窗格有透明度、四边偏移、旋转角度，核原图保留与样式图库
-I05	图片	操作	复制、替换文字、删除	回归	P2			选中对象右键与导出无障碍描述
+I01	图片	环绕	嵌入、四周左/右、衬于下方、浮于上方、上下型	部分	P0		TextWrapGallery TextWrappingBehindText TextWrappingInFrontOfText TextWrappingInLineWithText TextWrappingSquare	已跑 1440/390 全部六种环绕与只读同步（--image-cases）；桌面 Word 实开待复核
+I02	图片	位置	浮动拖动、对齐、底层命中	部分	P0			已验 75%/100%/150% 缩放拖拽单次提交、Esc 取消、底层图片芯片重选与刷新持久化；跨页与远端删除待补
+I03	图片	尺寸	八柄、预设、纵横比、旋转	部分	P1		ShapeHeight ShapeWidth ObjectRotateGallery	已验 8 缩放柄、旋转柄、宽高与解锁纵横比、角度输入及撤销同步（1440/390）
+I04	图片	外观	边框、裁剪、透明度、重置、图片属性	部分	P1		PictureCrop	已补图片属性窗格透明度（a:alphaModFix）、四边裁剪偏移、角度与边框 DOCX 往返及重置保留原图；样式图库待核
+I05	图片	操作	复制、替换文字、删除	部分	P2			已验替换文字写入 wp:docPr/@descr 并往返重读与 1440/390 同步
 I06	图片	调整	校正、亮度、对比与锐化	待核	P2		PictureCorrectionsDialog PictureBrightnessAndContrastGallery PictureSharpenSoftenGallery	与原图比较
 I07	图片	调整	饱和度、色温、重新着色	待核	P2		PictureSaturationGallery PictureColorTempertatureGallery PictureRecolorGallery	保留透明通道
 I08	图片	调整	艺术效果、透明度与删除背景	待核	P2		PictureArtisticEffectsGallery PictureTransparencyGallery PictureBackgroundRemoval	取消恢复
@@ -175,13 +175,13 @@ I14	图片	层级	上移、置顶、下移、置底	待核	P2		ObjectBringForwar
 I15	图片	组合	组合、取消和重新组合	待核	P2		ObjectsGroup ObjectsUngroup ObjectsRegroup	组合坐标可逆
 I16	图片	对齐	参照页边距、选中对象和分布	待核	P2		ObjectsAlignRelativeToMargin ObjectsAlignSelectedSmart AlignDistributeHorizontally AlignDistributeVertically	三对象混合大小
 I17	图片	辅助	对齐参考线、网格与吸附	待核	P2		AlignmentGuides GridSettings	精确定位和缩放
-E01	公式	面板	插入、双击更新、最近、符号、结构、常用公式	回归	P0	Insert:13	EquationInsertNew EquationSymbolsInsertGallery	宽屏侧栏与窄屏底部面板，原位更新不重复
-E02	公式	结构	上下标、左标、分数、根式	回归	P1		EquationScriptGallery EquationFractionGallery EquationRadicalGallery	嵌套分式、任意次根与空槽往返
-E03	公式	结构	括号、突出、上下线、向量	回归	P1		EquationDelimiterGallery EquationAccentGallery	大小伸缩、单双竖线、重音位置
-E04	公式	结构	大型运算符、函数、积分	回归	P1		EquationLargeOperatorGallery EquationFunctionGallery EquationIntegralGallery	上下限、连乘、环路积分及组合
-E05	公式	结构	极限和对数、运算符、矩阵	回归	P1		EquationLimitGallery EquationOperatorGallery EquationMatrixGallery	网页运算符子模板仍待采，矩阵按桌面补测
-E06	公式	编辑	槽位点击、键盘切换、撤销重做、清空、预览	回归	P0			Tab反向、方向键、删除、粘贴、IME、选区过期与并发
-E07	公式	互通	结构化输入、MathML显示、OMML导入导出	部分	P0		EquationLaTexFormat EquationUnicodeFormat EquationConvert	区分语法子集与完整转换，须在Word继续编辑并重存
+E01	公式	面板	插入、双击更新、最近、符号、结构、常用公式	部分	P0	Insert:13	EquationInsertNew EquationSymbolsInsertGallery	已跑 1440/390 侧栏/底部面板、最近结构与符号分组、双击回填原地更新不重复（--equation-cases）
+E02	公式	结构	上下标、左标、分数、根式	部分	P1		EquationScriptGallery EquationFractionGallery EquationRadicalGallery	已验左上下标 sPre、堆叠/斜式/线性分数、嵌套根式与 OMML 往返（test_ten_equation_categories_omml_roundtrip）
+E03	公式	结构	括号、突出、上下线、向量	部分	P1		EquationDelimiterGallery EquationAccentGallery	已验六类伸缩定界符 m:d、五类重音 m:acc 与上下划线 m:bar 渲染及 OMML 往返
+E04	公式	结构	大型运算符、函数、积分	部分	P1		EquationLargeOperatorGallery EquationFunctionGallery EquationIntegralGallery	已验求和/连乘/并交、三角函数 m:func、单重/多重/环路积分 m:nary 与 OMML 往返
+E05	公式	结构	极限和对数、运算符、矩阵	部分	P1		EquationLimitGallery EquationOperatorGallery EquationMatrixGallery	已验 lim/min/max (m:limLow)、log/ln、标注箭头 m:limUpp 与 2×2/3×3 矩阵；网页运算符子模板仍待采
+E06	公式	编辑	槽位点击、键盘切换、撤销重做、清空、预览	部分	P0			已验虚线空槽、Tab 跳槽、嵌套插入、面板内撤销重做与并发编辑过期选区保护（1440/390）
+E07	公式	互通	结构化输入、MathML显示、OMML导入导出	部分	P0		EquationLaTexFormat EquationUnicodeFormat EquationConvert	已验 equation-edited.docx 与 native-equations.docx 原生 OMML 读写往返；桌面 Word 实开再存待补
 E08	公式	转换	当前或全部转专业/线性	待核	P2		EquationProfessionalOne EquationLinearOne EquationProfessionalAll EquationLinearAll	嵌套公式不丢结构
 E09	公式	公式库	墨迹公式、保存选择与选项	待核	P2		InkEquation SaveSelectionToEquationGallery EquationOptions	手写识别和保存范围
 X01	待辨认	无标签	开始及视图未命名控件	待核	P2	Home:6 View:4-5		按相邻标签、可访问名称和展开前后状态辨认，不推测功能

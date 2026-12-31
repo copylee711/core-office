@@ -66,6 +66,10 @@ N05 同段插入两条链接，验证浮层打开时正文纵坐标不变、编�
 
 T03/T04/T06/T07/T08/T21 运行 `npm run accept -- --table-cases` 在 1440×900 与 390×844 完成双端回归：整列选择与列级对齐同步、`DeleteCellDialog` 居中弹窗（左移、上移、整行、整列及撤销保护）、普通格默认 2×1 与两行合并格默认 2×2 改 1×2 拆分、Tab 跳过 `vmerge-continue` 续行、厘米行高/列宽输入、分布行/分布列与刷新持久化，并导出 `output/playwright/table-edited.docx` 校验 `w:trHeight` 与非等宽 `w:tcW` 再导入一致。`tests/test_word.py::test_table_row_height_and_column_width_roundtrip` 已覆盖边界与往返。桌面 Word 实开与官方网页版表格弹窗同状态对照待补（内置浏览器当前无法访问 `word-edit.officeapps.live.com` 跨站框架）。
 
+I01–I05 运行 `npm run accept -- --image-cases` 在 1440×900 与 390×844 完成双端回归：六种环绕切换与底层图片芯片重选、75%/100%/150% 三倍率浮动拖拽单次提交、中途中止 `Esc` 不入历史、`图片属性` 窗格宽高/解锁纵横比/旋转角度/透明度（`a:alphaModFix`）/四边裁剪偏移/边框/替换文字及重置图片保留原图，并导出 `output/playwright/image-edited.docx` 校验原生 `wp:anchor`、`wp:wrapNone`、`a:srcRect`、`a:ln`、`a:alphaModFix`、`wp:docPr/@descr` 往返一致。
+
+E01–E07 运行 `npm run accept -- --equation-cases` 在 1440×900 与 390×844 完成双端回归：十类结构+矩阵+常用公式展示、虚线空槽占位与 `Tab` 跳槽嵌套插入、面板内撤销重做、最近使用的结构与符号分离展示、双击选区回填原地更新不重复、同事并发修改时过期选区拦截，并导出 `output/playwright/equation-edited.docx` 校验 `m:oMath`/`m:limLow`/`m:d`/`m:acc`/`m:nary`/`m:sPre` 原生 OMML 往返一致。
+
 ## 建议开发顺序
 
 ### 第一批，复测内容问题
@@ -82,9 +86,7 @@ T03/T04/T06/T07/T08/T21 运行 `npm run accept -- --table-cases` 在 1440×900 �
 
 ### 第二批，核实现有改动，再决定补什么
 
-- **表格批次（T03/T04/T06/T07/T08/T21）已完成本地实现与 `--table-cases` 宽窄屏验收**（含整列选择、删除单元格移位弹窗、厘米行高/列宽、分布行/分布列及 `w:trHeight`/`w:tcW` 往返）。下一步按原计划核实桌面 Word 打开 `table-edited.docx` 效果，并继续下一批 `I01–I04` 图片拖动/缩放/重载专项验收（`--image-cases`）与 `E01–E07` 公式嵌套/往返专项验收。
-- I01–I04 已见浮动移动、缩放、旋转、图层和裁剪路径。核拖动实际坐标、图文重排、缩放与重载后位置。[docx_io.py](../office/docx_io.py) 已含 vMerge、浮动图片和插删修订读写代码。旧文中“拒绝导入”要按样本复测。
-- E01–E07 在 [InsertTools.vue](../src/InsertTools.vue)、[equation.ts](../src/equation.ts)、[equation.py](../office/equation.py)。已有多类模板和槽位，优先核嵌套编辑、过期选区保护与原生 OMML 往返。电子表格 formula.ts 不负责 Word 公式。
+- **第二批（表格 T03/T04/T06–T08/T21、图片 I01–I05、公式 E01–E07）已全部完成本地实现与 1440/390 双端专项验收**（`--table-cases`、`--image-cases`、`--equation-cases`）。后续可在桌面 Word 实开 `table-edited.docx`、`image-edited.docx`、`equation-edited.docx` 复核跨端重存，并直接转入第三批布局与段落链路（`L01` 厘米页边距自定义、`L02` 纸张尺寸扩展、`L03`/`L04` 分栏与分隔符、`H08`/`H10` 段落高级间距与制表位）。
 
 ### 第三批，论文和高频交互
 

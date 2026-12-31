@@ -704,6 +704,7 @@ def test_picture_five_wrap_modes_and_transforms_roundtrip():
                             ),
                             "rot": "90",
                             "crop": "10,5,10,5",
+                            "transp": "25",
                             "imgBorder": "#185ABD:2",
                             "alt": "图表样本",
                         },
@@ -728,6 +729,7 @@ def test_picture_five_wrap_modes_and_transforms_roundtrip():
         assert r_pic.get("wrap", "") == wrap_mode
         assert r_pic.get("rot") == "90"
         assert r_pic.get("crop") == "10,5,10,5"
+        assert r_pic.get("transp") == "25"
         assert r_pic.get("imgBorder") == "#185ABD:2"
         if wrap_mode in ("behind", "front"):
             assert r_pic.get("px") == "42" and r_pic.get("py") == "18"

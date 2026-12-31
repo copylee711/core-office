@@ -19,6 +19,7 @@ export const word = reactive({
   pictureLock: true,
   pictureRot: 0,
   pictureCrop: '0,0,0,0',
+  pictureTransp: 0,
   pictureBorder: '',
   pictureAlign: '',
   cellSpan: 1,
