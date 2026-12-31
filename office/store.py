@@ -15,11 +15,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import word
+
 FORMATS = ("docx", "xlsx", "pptx")
 TARGETS = {
     "docx": r"body",
-    "xlsx": r"[A-Z](?:[1-9]\d?|100)",
-    "pptx": r"(?:title|subtitle|notes):(?:[1-9]\d?|100)",
+    "xlsx": r"(?:(?:s[1-9]\d?!)?(?:[A-Z](?:[1-9]\d?|100)|colW:[A-Z]|rowH:(?:[1-9]\d?|100))|sheets|cf)",
+    "pptx": r"(?:title|subtitle|notes|extra|layout|transition|anim|shapes|hidden|bg):(?:[1-9]\d?|100)|theme|slideOrder|footer",
 }
 STYLES = {
     "bold": "1",
@@ -27,6 +29,11 @@ STYLES = {
     "underline": "1",
     "strike": "1",
     "align": "left|center|right|justify",
+    "valign": "top|middle|bottom",
+    "wrap": "1",
+    "border": "1",
+    "span": r"[1-9]\d?x[1-9]\d?",
+    "numfmt": "general|currency|percent|comma|fixed0|fixed1|fixed2|fixed3",
     "size": r"[1-9]\d?|1[0-4]\d|10\.5",
     "font": "等线|宋体|黑体|微软雅黑|楷体|Calibri|Arial|Times New Roman",
     "color": "#[0-9a-fA-F]{6}",
@@ -64,6 +71,7 @@ class Command(BaseModel):
     op: str = Field(pattern=r"^[\w-]{8,64}$")
     kind: Literal[
         "set",
+        "batch",
         "undo",
         "redo",
         "comment",
@@ -78,14 +86,22 @@ class Command(BaseModel):
         "submit",
         "approve",
         "return",
+        "export",
     ]
     target: str = Field(default="", max_length=60)
-    value: str = Field(default="", max_length=50000)
+    value: str = Field(default="", max_length=350000)
+    ops: list[dict[str, str]] = Field(default_factory=list, max_length=250)
     base: int = Field(default=0, ge=0, le=2**53)
     ref: int = Field(default=0, ge=0, le=2**53)
     epoch: int = Field(default=1, ge=1)
+    rich: str = Field(default="", max_length=440000)
+    source: str = Field(default="", max_length=180)
     start: int = Field(default=0, ge=0, le=50000)
     end: int = Field(default=0, ge=0, le=50000)
+
+
+def _is_boundary(item):
+    return item == "\n" or (isinstance(item, tuple) and item[0] is None)
 
 
 def splice(before, after):
@@ -96,7 +112,25 @@ def splice(before, after):
     while end > start and stop > start and before[end - 1] == after[stop - 1]:
         end -= 1
         stop -= 1
-    return start, end, after[start:stop]
+    inserted = after[start:stop]
+    if start < end and not inserted:
+        s, e = start, end
+        while s > 0 and before[s - 1] == before[e - 1]:
+            s -= 1
+            e -= 1
+            if _is_boundary(before[s]) or (s == 0 and _is_boundary(before[e - 1])):
+                start, end = s, e
+                break
+    elif start == end and inserted and not _is_boundary(inserted[0]):
+        s, ins = start, inserted
+        while s > 0 and before[s - 1] == ins[-1]:
+            s -= 1
+            ins = ins[-1:] + ins[:-1]
+            if _is_boundary(ins[0]):
+                start = end = s
+                inserted = ins
+                break
+    return start, end, inserted
 
 
 def merge(old, proposed, current):
@@ -131,11 +165,194 @@ def validate(fmt, target, value, state):
         return
     obj, _, prop = target.partition("@")
     check(re.fullmatch(TARGETS[fmt], obj), "位置无效")
-    if fmt == "pptx":
+    if fmt == "xlsx" and "@" not in target:
+        bare = obj.split("!", 1)[-1]
+        if bare.startswith("colW:"):
+            check(
+                not value or (value.isdigit() and 36 <= int(value) <= 420), "列宽无效"
+            )
+            return
+        if bare.startswith("rowH:"):
+            check(
+                not value or (value.isdigit() and 18 <= int(value) <= 200), "行高无效"
+            )
+            return
+        if bare == "cf":
+            if value:
+                try:
+                    rules = json.loads(value)
+                except ValueError as exc:
+                    raise Problem("条件格式规则无效") from exc
+                check(isinstance(rules, list) and len(rules) <= 12, "条件格式数量超出限制")
+                for rule in rules:
+                    check(
+                        isinstance(rule, dict)
+                        and set(rule) <= {"id", "sheet", "col", "kind", "threshold", "color"}
+                        and isinstance(rule.get("id"), str)
+                        and re.fullmatch(r"[\w-]{1,32}", rule["id"])
+                        and isinstance(rule.get("sheet", "s1"), str)
+                        and re.fullmatch(r"s[1-9]\d?", rule.get("sheet", "s1"))
+                        and isinstance(rule.get("col"), str)
+                        and re.fullmatch(r"[A-Z]", rule["col"])
+                        and rule.get("kind") in ("gt", "lt", "dup", "bar")
+                        and isinstance(rule.get("threshold", 0), (int, float))
+                        and not isinstance(rule.get("threshold", 0), bool)
+                        and isinstance(rule.get("color", "#ffc8ce"), str)
+                        and re.fullmatch(r"#[0-9a-fA-F]{6}", rule.get("color", "#ffc8ce")),
+                        "条件格式属性无效",
+                    )
+            return
+        if bare == "sheets":
+            try:
+                items = json.loads(value)
+            except ValueError as exc:
+                raise Problem("工作表列表无效") from exc
+            check(isinstance(items, list) and 1 <= len(items) <= 12, "工作表数量无效")
+            ids = set()
+            for item in items:
+                check(
+                    isinstance(item, dict)
+                    and set(item) == {"id", "name"}
+                    and isinstance(item["id"], str)
+                    and re.fullmatch(r"s[1-9]\d?", item["id"])
+                    and item["id"] not in ids
+                    and isinstance(item["name"], str)
+                    and 0 < len(item["name"].strip()) <= 30,
+                    "工作表定义无效",
+                )
+                ids.add(item["id"])
+            return
+    if fmt == "pptx" and ":" in obj:
         check(
             int(obj.split(":")[1]) <= int(state["values"].get("slides", "1")),
             "幻灯片不存在",
         )
+    if fmt == "pptx" and "@" not in target:
+        if obj.startswith("layout:"):
+            check(value in ("", "title", "content", "two", "blank"), "版式无效")
+        elif obj.startswith("transition:"):
+            check(value in ("", "none", "fade", "slide", "zoom"), "切换效果无效")
+        elif obj.startswith("anim:"):
+            check(value in ("", "none", "fadeIn", "riseUp", "zoomIn"), "动画效果无效")
+        elif obj.startswith("hidden:"):
+            check(value in ("", "1"), "隐藏状态无效")
+        elif obj.startswith("bg:"):
+            check(
+                not value or re.fullmatch(r"#[0-9a-fA-F]{6}|grad[1-4]", value),
+                "背景格式无效",
+            )
+        elif obj == "slideOrder":
+            try:
+                order = json.loads(value)
+            except ValueError as exc:
+                raise Problem("幻灯片顺序无效") from exc
+            total = int(state["values"].get("slides", "1"))
+            check(
+                isinstance(order, list)
+                and 1 <= len(order) <= total
+                and all(type(n) is int and 1 <= n <= total for n in order)
+                and len(set(order)) == len(order),
+                "幻灯片顺序无效",
+            )
+            return
+        elif obj == "footer":
+            if value:
+                try:
+                    info = json.loads(value)
+                except ValueError as exc:
+                    raise Problem("页脚设置无效") from exc
+                check(
+                    isinstance(info, dict)
+                    and set(info) <= {"text", "showNum", "hideTitle"}
+                    and isinstance(info.get("text", ""), str)
+                    and len(info.get("text", "")) <= 120
+                    and isinstance(info.get("showNum", False), bool)
+                    and isinstance(info.get("hideTitle", False), bool),
+                    "页脚设置无效",
+                )
+            return
+        elif obj.startswith("shapes:"):
+            if value:
+                check(len(value) <= 350000, "图形数据过大")
+                try:
+                    items = json.loads(value)
+                except ValueError as exc:
+                    raise Problem("图形数据无效") from exc
+                check(isinstance(items, list) and len(items) <= 20, "图形数量超出限制")
+                for item in items:
+                    check(
+                        isinstance(item, dict)
+                        and set(item)
+                        <= {
+                            "id",
+                            "kind",
+                            "x",
+                            "y",
+                            "w",
+                            "h",
+                            "fill",
+                            "text",
+                            "img",
+                            "color",
+                            "fontSize",
+                            "rot",
+                        }
+                        and isinstance(item.get("id"), str)
+                        and re.fullmatch(r"[\w-]{1,32}", item["id"])
+                        and item.get("kind")
+                        in (
+                            "rect",
+                            "circle",
+                            "arrow",
+                            "star",
+                            "diamond",
+                            "callout",
+                            "dashed",
+                            "line",
+                            "plus",
+                            "minus",
+                            "textbox",
+                            "image",
+                        )
+                        and all(
+                            isinstance(item.get(k), (int, float))
+                            and not isinstance(item.get(k), bool)
+                            and 0 <= item[k] <= 1200
+                            for k in ("x", "y", "w", "h")
+                        )
+                        and isinstance(item.get("fill", "#446995"), str)
+                        and (
+                            item.get("fill", "") == ""
+                            or re.fullmatch(
+                                r"#[0-9a-fA-F]{6}", item.get("fill", "#446995")
+                            )
+                        )
+                        and isinstance(item.get("color", "#ffffff"), str)
+                        and re.fullmatch(
+                            r"#[0-9a-fA-F]{6}", item.get("color", "#ffffff")
+                        )
+                        and isinstance(item.get("fontSize", 16), (int, float))
+                        and 8 <= item.get("fontSize", 16) <= 72
+                        and isinstance(item.get("rot", 0), (int, float))
+                        and not isinstance(item.get("rot", 0), bool)
+                        and -360 <= item.get("rot", 0) <= 360
+                        and isinstance(item.get("text", ""), str)
+                        and len(item.get("text", "")) <= 500,
+                        "图形属性无效",
+                    )
+                    if item.get("kind") == "image":
+                        img = item.get("img", "")
+                        check(
+                            isinstance(img, str)
+                            and len(img) <= 320000
+                            and re.fullmatch(
+                                r"data:image/(?:png|jpeg);base64,[a-zA-Z0-9+/]+=*", img
+                            ),
+                            "图片格式无效",
+                        )
+            return
+        elif obj == "theme":
+            check(value in ("", "light", "blue", "dark", "warm", "green"), "主题无效")
     if "@" in target:
         check(
             prop in STYLES and (not value or re.fullmatch(STYLES[prop], value)),
@@ -156,6 +373,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS office_events (
               doc TEXT, seq INTEGER, actor TEXT, op TEXT, stamp REAL, request TEXT, payload TEXT, hash TEXT,
               PRIMARY KEY(doc,seq), UNIQUE(doc,actor,op));
+            CREATE TABLE IF NOT EXISTS office_imports (
+              doc TEXT, seq INTEGER, data BLOB NOT NULL, PRIMARY KEY(doc,seq));
             CREATE TABLE IF NOT EXISTS office_versions (
               doc TEXT, seq INTEGER, body TEXT, PRIMARY KEY(doc,seq));
             """)
@@ -229,12 +448,50 @@ class Store:
                 "team": team,
             }
 
-    def apply(self, doc, authorize, c: Command):
+    def original(self, doc, authorize, state):
+        # A source package may include hidden comments and private metadata.
+        # Only its uploader may receive the untouched original.
+        with self.db() as db:
+            team, _, current = self.load(db, doc)
+            actor = authorize(db, team)
+            check(
+                actor.role in ("owner", "edit")
+                and current["content"] == state["content"],
+                "请重新导出",
+            )
+            row = db.execute(
+                """
+                SELECT i.data,e.payload FROM office_imports i JOIN office_events e
+                ON e.doc=i.doc AND e.seq=i.seq
+                WHERE i.doc=? AND i.seq=? AND e.actor=? AND e.stamp>=?
+            """,
+                (doc, state["rev"].get("body", 0), actor.id, actor.since),
+            ).fetchone()
+            if row:
+                event = json.loads(row[1])
+                if event["kind"] == "set" and event["newWord"] == state["values"].get(
+                    "_word"
+                ):
+                    check(
+                        hashlib.sha256(row[0]).hexdigest() == event["originalHash"],
+                        "原件校验失败",
+                    )
+                    return row[0]
+
+    def apply(
+        self,
+        doc,
+        authorize,
+        c: Command,
+        artifact=None,
+        preview=None,
+        original_export=False,
+    ):
         with self.db(True) as db:
             team, fmt, s = self.load(db, doc)
             u = authorize(db, team)
             check(u.role in ("owner", "edit"), "只读成员无法修改")
-            fingerprint = digest(dump(c.model_dump()))
+            fingerprint = digest(dump(c.model_dump(exclude_defaults=True)))
             prior = db.execute(
                 "SELECT request,seq FROM office_events WHERE doc=? AND actor=? AND op=?",
                 (doc, u.id, c.op),
@@ -271,10 +528,71 @@ class Store:
                 "epoch": c.epoch,
             }
 
-            def write(key, new):
-                check(vals.get(key, "") != new, "内容未改变")
+            rich = None
+
+            def decode(data, text):
+                model = (
+                    word.validate(json.loads(data)) if data else word.plain(text, vals)
+                )
+                check(word.text_of(model) == text, "文字与结构不一致")
+                return model
+
+            if c.rich or c.source:
+                check(
+                    fmt == "docx"
+                    and target == "body"
+                    and c.kind in ("set", "suggest")
+                    and c.rich,
+                    "无效操作",
+                )
+                rich = decode(c.rich, value)
+                if c.source:
+                    check(
+                        preview and preview[:3] == (c.epoch, c.base, word.encode(rich)),
+                        "导入预览已变化，请重新选择文件",
+                    )
+                    original = preview[3]
+                    sha = hashlib.sha256(original).hexdigest()
+                    check(c.source.endswith(" · " + sha), "文件摘要不符")
+                    db.execute(
+                        "INSERT INTO office_imports VALUES(?,?,?)", (doc, seq, original)
+                    )
+                    e.update(source=c.source, originalHash=sha)
+            extra_rev = None
+            if fmt == "docx" and c.kind in ("set", "suggest"):
+                check(not target.startswith("body@"), "请刷新后使用富文本工具")
+                if target == "body" and vals.get("_word"):
+                    check(rich is not None, "请刷新后使用富文本编辑器")
+
+            def record_word(model):
+                previous = decode(vals.get("_word"), vals.get("body", ""))
+                e.update(
+                    oldWord=vals.get("_word", ""),
+                    newWord=word.encode(model) if model else "",
+                    formatting=word.describe(
+                        previous, model or word.plain(e["after"], vals)
+                    ),
+                )
+
+            def write(key, new, model=None):
+                check(
+                    c.source
+                    or vals.get(key, "") != new
+                    or (
+                        key == "body"
+                        and (word.encode(model) if model else "")
+                        != vals.get("_word", "")
+                    ),
+                    "内容未改变",
+                )
                 e.update(target=key, before=vals.get(key, ""), after=new)
                 if key == "body":
+                    if model or vals.get("_word"):
+                        record_word(model)
+                        if model:
+                            vals["_word"] = e["newWord"]
+                        else:
+                            vals.pop("_word", None)
                     left, right, text = splice(e["before"], new)
                     e["change"] = {
                         "start": left,
@@ -295,7 +613,44 @@ class Store:
                 rev[key] = seq
                 s.update(content=seq, review=None)
 
-            if c.kind in ("set", "suggest", "comment"):
+            if c.kind == "export":
+                check(
+                    fmt == "docx" and artifact and c.base == s["content"],
+                    "导出时正文已变化，请重试",
+                )
+                e.update(
+                    snapshot=digest(dump(vals)),
+                    artifact=artifact,
+                    text=f"DOCX · r{c.base} · "
+                    + ("未改动原件" if original_export else "根据协作正文生成"),
+                )
+            elif c.kind == "batch":
+                check(
+                    fmt in ("xlsx", "pptx") and c.ops and c.base == s["content"],
+                    "版本已变化，请重试批量操作",
+                )
+                changes = []
+                scratch = {"values": vals.copy()}
+                for item in c.ops:
+                    check(set(item) == {"target", "value"}, "批量操作格式无效")
+                    k, v = item["target"], item["value"]
+                    check(k != "slides" or fmt == "pptx", "位置无效")
+                    validate(fmt, k, v, scratch)
+                    old_v = scratch["values"].get(k, "")
+                    if old_v != v:
+                        changes.append({"target": k, "before": old_v, "after": v})
+                        scratch["values"][k] = v
+                check(changes, "内容未改变")
+                for ch in changes:
+                    vals[ch["target"]] = ch["after"]
+                    rev[ch["target"]] = seq
+                s.update(content=seq, review=None)
+                e.update(
+                    target=changes[0]["target"],
+                    changes=changes,
+                    text=c.value[:80] if c.value else f"批量修改 {len(changes)} 项",
+                )
+            elif c.kind in ("set", "suggest", "comment"):
                 validate(
                     fmt,
                     target,
@@ -321,12 +676,81 @@ class Store:
                             and old["kind"] in ("set", "accept", "undo", "redo")
                             and old["epoch"] == s["epoch"]
                         )
-                        value = merge(old["after"], value, vals.get(target, ""))
+                        check(not c.source, "导入前原文已变化，请重新预览")
+                        if rich:
+                            try:
+                                rich = word.rebase(
+                                    decode(old.get("newWord"), old["after"]),
+                                    rich,
+                                    decode(vals.get("_word"), vals.get(target, "")),
+                                    merge,
+                                )
+                            except ValueError as exc:
+                                raise Problem(
+                                    "同一段内容或版式已被修改，请对照两个版本"
+                                ) from exc
+                            value = word.text_of(rich)
+                        else:
+                            value = merge(old["after"], value, vals.get(target, ""))
                         validate(fmt, target, value, s)
-                    write(target, value)
+                    write(target, value, rich)
+                    if (
+                        c.source
+                        and preview
+                        and len(preview) >= 5
+                        and preview[4]
+                    ):
+                        rev_model_json, ext_revs = preview[4]
+                        rev_model = word.validate(json.loads(rev_model_json))
+                        rev_text = word.text_of(rev_model)
+                        if rev_text != value or word.encode(rev_model) != vals.get(
+                            "_word"
+                        ):
+                            authors = "、".join(
+                                dict.fromkeys(r["author"] for r in ext_revs)
+                            )[:60]
+                            left, right, ins_text = splice(value, rev_text)
+                            extra_rev = {
+                                "actor": "__external__",
+                                "name": f"外部修订 · {authors}",
+                                "kind": "suggest",
+                                "target": "body",
+                                "base": seq,
+                                "ref": 0,
+                                "epoch": s["epoch"],
+                                "stamp": now,
+                                "before": value,
+                                "after": rev_text,
+                                "change": {
+                                    "start": left,
+                                    "removed": value[left:right],
+                                    "inserted": ins_text,
+                                },
+                                "oldWord": vals.get("_word", ""),
+                                "newWord": word.encode(rev_model),
+                                "formatting": word.describe(rich, rev_model),
+                                "source": f"外部文档修订 · {authors}",
+                                "status": "pending",
+                            }
                 elif c.kind == "suggest":
-                    check(current == c.base and value != vals.get(target, ""))
-                    e.update(target=target, before=vals.get(target, ""), after=value)
+                    check(
+                        current == c.base
+                        and (
+                            value != vals.get(target, "")
+                            or (rich and word.encode(rich) != vals.get("_word"))
+                        )
+                    )
+                    before_val = vals.get(target, "")
+                    e.update(target=target, before=before_val, after=value)
+                    if target == "body":
+                        left, right, ins_text = splice(before_val, value)
+                        e["change"] = {
+                            "start": left,
+                            "removed": before_val[left:right],
+                            "inserted": ins_text,
+                        }
+                    if rich:
+                        record_word(rich)
                     s["suggestions"][str(seq)] = {**e, "status": "pending"}
                 else:
                     check(
@@ -368,46 +792,167 @@ class Store:
                 if c.kind == "accept":
                     check(rev.get(target, 0) == p["base"], "原文已变化，请重新提出建议")
                     validate(fmt, target, p["after"], s)
-                    write(target, p["after"])
+                    write(
+                        target,
+                        p["after"],
+                        decode(p["newWord"], p["after"]) if p.get("newWord") else None,
+                    )
                 p.update(status=c.kind, by=u.name)
             elif c.kind in ("undo", "redo"):
                 prev = find(c.ref)
                 check(
                     prev["actor"] == u.id
                     and prev["kind"]
-                    in (("set", "redo") if c.kind == "undo" else ("undo",))
+                    in (("set", "batch", "redo") if c.kind == "undo" else ("undo",))
                     and prev["epoch"] == s["epoch"],
-                    "只能撤销自己的修改",
+                    "只能撤销自己的修改" if c.kind == "undo" else "只能重做自己的撤销",
                 )
-                target = prev["target"]
-                check(target != "slides", "不能撤销新增幻灯片")
-                restored = prev["before"]
-                if rev.get(target) != c.ref:
+                if "changes" in prev:
                     check(
-                        target == "body" and c.kind == "undo",
-                        "有后续修改，已保护队友的内容",
+                        all(ch["target"] != "slides" for ch in prev["changes"]),
+                        "不能撤销新增幻灯片",
                     )
-                    # Only commute across other people's non-overlapping edits.
-                    rows = db.execute(
-                        "SELECT payload FROM office_events WHERE doc=? AND seq>? ORDER BY seq LIMIT 101",
+                    inv = [
+                        {
+                            "target": ch["target"],
+                            "before": ch["after"],
+                            "after": ch["before"],
+                        }
+                        for ch in reversed(prev["changes"])
+                    ]
+                    for ch in inv:
+                        check(
+                            rev.get(ch["target"]) == c.ref
+                            and vals.get(ch["target"], "") == ch["before"],
+                            "有后续修改，已保护队友的内容",
+                        )
+                    later_check = db.execute(
+                        "SELECT json_extract(payload,'$.ref') FROM office_events WHERE doc=? AND seq>?",
                         (doc, c.ref),
                     ).fetchall()
-                    check(len(rows) <= 100, "请在历史中对照较早的版本")
-                    old = prev["after"]
-                    for row in rows:
-                        later = json.loads(row[0])
-                        if later.get("target") != "body" or later["kind"] not in (
-                            "set",
-                            "accept",
-                            "undo",
-                            "redo",
+                    check(all(r[0] != c.ref for r in later_check), "此修改已被处理")
+                    for ch in inv:
+                        vals[ch["target"]] = ch["after"]
+                        rev[ch["target"]] = seq
+                    s.update(content=seq, review=None)
+                    e.update(
+                        target=inv[0]["target"], changes=inv, text=prev.get("text", "")
+                    )
+                else:
+                    target = prev["target"]
+                    check(target != "slides", "不能撤销新增幻灯片")
+                    restored = prev["before"]
+                    rich = (
+                        decode(prev["oldWord"], restored)
+                        if prev.get("oldWord")
+                        else None
+                    )
+                    same_value = vals.get(target, "") == prev["after"] and (
+                        target != "body"
+                        or vals.get("_word", "") == prev.get("newWord", "")
+                    )
+                    if rev.get(target) != c.ref:
+                        rows = db.execute(
+                            "SELECT payload FROM office_events WHERE doc=? AND seq>? ORDER BY seq LIMIT 101",
+                            (doc, c.ref),
+                        ).fetchall()
+                        check(len(rows) <= 100, "请在历史中对照较早的版本")
+                        later_events = [
+                            row_data
+                            for row_data in (json.loads(row[0]) for row in rows)
+                            if row_data.get("target") == target
+                            and row_data["kind"] in ("set", "accept", "undo", "redo")
+                        ]
+                        own_edits: list[int] = []
+                        own_undone: list[int] = []
+                        for later in later_events:
+                            check(later.get("ref") != c.ref, "此修改已被处理")
+                            if later["actor"] == u.id and later["kind"] != "accept":
+                                if later["kind"] == "set":
+                                    own_edits.append(later["seq"])
+                                    own_undone.clear()
+                                elif later["kind"] == "undo":
+                                    if own_edits and own_edits[-1] == later["ref"]:
+                                        own_edits.pop()
+                                    else:
+                                        own_undone.append(later["seq"])
+                                elif later["kind"] == "redo":
+                                    if own_undone and own_undone[-1] == later["ref"]:
+                                        own_undone.pop()
+                                    else:
+                                        own_edits.append(later["seq"])
+                        check(
+                            any(
+                                later["seq"] == rev.get(target)
+                                for later in later_events
+                            ),
+                            "有后续批量修改，已保护队友的内容",
+                        )
+                        check(
+                            not own_edits and not own_undone,
+                            "请先撤销自己的较新修改"
+                            if c.kind == "undo"
+                            else "已有较新修改，无法重做",
+                        )
+                        if same_value and not all(
+                            later["actor"] == u.id and later["kind"] != "accept"
+                            for later in later_events
                         ):
-                            continue
-                        check(later["actor"] != u.id, "请先撤销自己的较新修改")
-                        restored = merge(old, restored, later["after"])
-                        old = later["after"]
-                    validate(fmt, target, restored, s)
-                write(target, restored)
+                            same_value = False
+                        if not same_value:
+                            check(
+                                target == "body",
+                                "有后续修改，已保护队友的内容",
+                            )
+                            # Commute across non-overlapping edits on body, skipping
+                            # zero-net-change spans from this member's own cancelled edits.
+                            old = prev["after"]
+                            old_word = prev.get("newWord", "")
+                            idx = 0
+                            while idx < len(later_events):
+                                later = later_events[idx]
+                                if later["actor"] == u.id and later["kind"] != "accept":
+                                    skip_to = -1
+                                    for end_idx in range(
+                                        len(later_events) - 1, idx, -1
+                                    ):
+                                        if (
+                                            all(
+                                                later_events[k]["actor"] == u.id
+                                                and later_events[k]["kind"] != "accept"
+                                                for k in range(idx, end_idx + 1)
+                                            )
+                                            and later_events[end_idx]["after"] == old
+                                            and later_events[end_idx].get("newWord", "")
+                                            == old_word
+                                        ):
+                                            skip_to = end_idx
+                                            break
+                                    if skip_to != -1:
+                                        idx = skip_to + 1
+                                        continue
+                                if later.get("newWord") or prev.get("newWord") or rich:
+                                    try:
+                                        rich = word.rebase(
+                                            decode(old_word, old),
+                                            rich or word.plain(restored, vals),
+                                            decode(
+                                                later.get("newWord"), later["after"]
+                                            ),
+                                            merge,
+                                        )
+                                    except ValueError as exc:
+                                        raise Problem(
+                                            "同一段内容或版式已被修改，请对照两个版本"
+                                        ) from exc
+                                    restored = word.text_of(rich)
+                                else:
+                                    restored = merge(old, restored, later["after"])
+                                old = later["after"]
+                                old_word = later.get("newWord", "")
+                                idx += 1
+                            validate(fmt, target, restored, s)
+                    write(target, restored, rich)
             elif c.kind == "version":
                 check(
                     0 < len(value.strip()) <= 80 and c.base == s["content"],
@@ -481,12 +1026,37 @@ class Store:
             e.update(content=s["content"])
             payload = dump(e)
             s.update(seq=seq, head=digest(payload))
-            state = dump(s)
-            check(len(state.encode()) < 2_000_000, "草稿达到容量限制")
             db.execute(
                 "INSERT INTO office_events VALUES(?,?,?,?,?,?,?,?)",
                 (doc, seq, u.id, c.op, now, fingerprint, payload, s["head"]),
             )
+            if extra_rev is not None:
+                rseq = seq + 1
+                rev_entry = {
+                    **extra_rev,
+                    "seq": rseq,
+                    "op": f"ext-rev-{rseq}",
+                    "prev": s["head"],
+                    "content": s["content"],
+                }
+                s["suggestions"][str(rseq)] = rev_entry
+                rev_payload = dump(rev_entry)
+                s.update(seq=rseq, head=digest(rev_payload))
+                db.execute(
+                    "INSERT INTO office_events VALUES(?,?,?,?,?,?,?,?)",
+                    (
+                        doc,
+                        rseq,
+                        "__external__",
+                        rev_entry["op"],
+                        now,
+                        "",
+                        rev_payload,
+                        s["head"],
+                    ),
+                )
+            state = dump(s)
+            check(len(state.encode()) < 2_000_000, "草稿达到容量限制")
             db.execute("UPDATE office_docs SET state=? WHERE id=?", (state, doc))
             return seq
 
@@ -495,9 +1065,12 @@ class Store:
             _, _, s = self.load(db, doc)
             head = ""
             seq = 0
-            values = {}
-            for n, raw, h in db.execute(
-                "SELECT seq,payload,hash FROM office_events WHERE doc=? ORDER BY seq",
+            values = {"name": "Untitled"}
+            revisions = {}
+            epoch = 1
+            content = 0
+            for n, raw, h, actor, op, stamp in db.execute(
+                "SELECT seq,payload,hash,actor,op,stamp FROM office_events WHERE doc=? ORDER BY seq",
                 (doc,),
             ):
                 e = json.loads(raw)
@@ -505,11 +1078,54 @@ class Store:
                     n == seq + 1 == e["seq"] and e["prev"] == head and digest(raw) == h,
                     "历史校验失败",
                 )
-                if n == 1:
-                    values = {"name": "Untitled"}
-                if e["kind"] in ("set", "undo", "redo", "accept"):
-                    check(values.get(e["target"], "") == e["before"], "差异校验失败")
-                    values[e["target"]] = e["after"]
+                if "originalHash" in e:
+                    original = db.execute(
+                        "SELECT data FROM office_imports WHERE doc=? AND seq=?",
+                        (doc, n),
+                    ).fetchone()
+                    check(
+                        original
+                        and hashlib.sha256(original[0]).hexdigest()
+                        == e["originalHash"],
+                        "原件校验失败",
+                    )
+                check(
+                    (actor, op, stamp, epoch)
+                    == (e["actor"], e["op"], e["stamp"], e["epoch"]),
+                    "历史索引校验失败",
+                )
+                if e["kind"] in ("version", "restore"):
+                    backup = db.execute(
+                        "SELECT body FROM office_versions WHERE doc=? AND seq=?",
+                        (doc, n),
+                    ).fetchone()
+                    check(backup and backup[0] == dump(values), "版本备份校验失败")
+                if "snapshot" in e and e["kind"] != "restore":
+                    check(e["snapshot"] == digest(dump(values)), "事件快照校验失败")
+                if e["kind"] in ("set", "batch", "undo", "redo", "accept"):
+                    content = n
+                    if "changes" in e:
+                        for ch in e["changes"]:
+                            revisions[ch["target"]] = n
+                            check(
+                                values.get(ch["target"], "") == ch["before"],
+                                "差异校验失败",
+                            )
+                            values[ch["target"]] = ch["after"]
+                    else:
+                        check(
+                            values.get(e["target"], "") == e["before"], "差异校验失败"
+                        )
+                        values[e["target"]] = e["after"]
+                        revisions[e["target"]] = n
+                        if "newWord" in e:
+                            check(
+                                values.get("_word", "") == e["oldWord"], "格式校验失败"
+                            )
+                            if e["newWord"]:
+                                values["_word"] = e["newWord"]
+                            else:
+                                values.pop("_word", None)
                 if e["kind"] == "restore":
                     raw = db.execute(
                         "SELECT body FROM office_versions WHERE doc=? AND seq=?",
@@ -517,10 +1133,15 @@ class Store:
                     ).fetchone()[0]
                     check(digest(raw) == e["snapshot"], "快照校验失败")
                     values = json.loads(raw)
+                    revisions = {k: n for k in values}
+                    content = n
+                    epoch += 1
+                check(content == e["content"], "内容版本不符")
                 head, seq = h, n
             check(
                 (head, seq) == (s["head"], s["seq"])
-                and (not seq or values == s["values"]),
+                and (values, revisions, epoch, content)
+                == (s["values"], s["rev"], s["epoch"], s["content"]),
                 "内容校验失败",
             )
             return seq

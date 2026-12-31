@@ -8,11 +8,11 @@
 
 | 数据 | 本轮收录 | 可以回答的问题 |
 |---|---|---|
-| [Core 维护表](word-tree/core.tsv) | 222 个节点，35 回归、35 部分、152 待核 | 一个节点可含多个动作。覆盖当前盘点的主要编辑链路和计划项，不是所有按钮数量 |
+| [Core 维护表](word-tree/core.tsv) | 222 个节点，37 回归、36 部分、149 待核 | 一个节点可含多个动作。覆盖当前盘点的主要编辑链路和计划项，不是所有按钮数量 |
 | [Word Web 快照](word-tree/web.tsv) | 8 个选项卡 175 条，全部关联到 Core 节点或待辨认项 | 2026-12-31 Skydive 简化功能区的可见入口，71 条带弹出标记，15 条禁用，9 条无标签，状态可重叠 |
 | [Microsoft 365 Word](word-tree/desktop.tsv) | 固定版工作表全部 5,638 行，2,570 个不同非空标识，199 行名称为空 | 查命令、上下文及父菜单。当前 Core 表显式关联 527 个不同桌面标识，其他留作候选 |
 | [LibreOffice Writer](word-tree/writer.tsv) | 11 个顶层菜单，556 条菜单或命令路径 | 查另一种分组、发现跨菜单关联，未采工具栏和动态菜单 |
-| [图片关联](word-tree/screens.tsv) | 28 张关联 31 个节点，含 25 张 Core 本地验收图、1 张网页菜单、2 张桌面样式图 | 一图多节点，宽窄屏可分别留图。有关联不代表做过同状态比较 |
+| [图片关联](word-tree/screens.tsv) | 33 张关联 34 个节点，含 30 张 Core 本地验收图、1 张网页菜单、2 张桌面样式图 | 一图多节点，宽窄屏可分别留图。有关联不代表做过同状态比较 |
 
 **回归**表示当前源码或旧验收有对应路径，本轮尚未验证效果。**部分**表示看到范围或行为差异。**待核**含外部候选和未辨认项。只有带版本、样例和测试结果的节点才可升为已验。P0 是内容正确性、协作风险或正在收尾的核心路径，P1 是论文和排版链路，P2 是操作细节，P3 是扩展评估。不要把当前分布换算为产品完成率。
 
@@ -55,6 +55,12 @@
 | R04–R06 | ReviewTrackChangesMenu、ReviewDisplayForReview | ChangesMenu、ShowTrackedChanges | 记录、显示和处理权限分开实现 |
 
 用 [微软网页与桌面功能对照](https://support.microsoft.com/en-us/word/word-features-comparison-word-for-the-web-vs-desktop.) 核查范围，例如网页表格排序和桌面文字表格互转应拆开。用 [Word 快捷键](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word) 补键盘路径。[Writer 菜单说明](https://help.libreoffice.org/latest/en-US/text/swriter/main0100.html) 可对照上游菜单 XML。不复制第三方界面资产、实现或私有文件。
+
+## 本轮回归与复现
+
+执行 `npm run build` 后运行 `npm run accept -- --word-cases`。用临时库的三种身份检查 R05，编辑者的空单元格建议在刷新后原位可见，只读端在采纳前保持为空。拒绝后内容消失，采纳后同步，撤销本人后续的另一格编辑保留已采纳文字。原先 8731 上的丢失问题在当前构建未复现。采纳决定本身不在个人编辑撤销栈。
+
+N08/N10–12 复测了六位置菜单、总页数、罗马数字从 7 开始、窄屏取消与删除。用两页合成文档在桌面 Word 16.0.20625 更新页眉域，显示 VII / 2。编辑正文并重存时 Word 省略了默认左对齐，现已按独立域段落恢复左对齐。测试含六位置与五种非默认格式的交叉组合。单节限制仍在。旧式脚注与静态目录仍按下文优先处理。
 
 ## 建议开发顺序
 

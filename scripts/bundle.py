@@ -21,14 +21,37 @@ names = [
     "office/demo.py",
     "office/web.py",
     "src/App.vue",
+    "src/Word.vue",
+    "src/InsertTools.vue",
+    "src/equation.ts",
+    "office/equation.py",
+    "src/ColorPalette.vue",
+    "src/FontDialog.vue",
+    "src/PageSetupDialog.vue",
+    "src/PageNumberMenu.vue",
+    "src/pageNumbers.ts",
+    "src/SplitCellDialog.vue",
+    "src/ParagraphDialog.vue",
+    "src/word.ts",
+    "src/wordModel.ts",
+    "src/word.css",
+    "src/paginate.ts",
+    "src/formula.ts",
+    "src/ContextMenu.vue",
+    "src/DrawPad.vue",
+    "office/word.py",
+    "office/docx_io.py",
     "src/Review.vue",
     "src/Ribbon.vue",
     "src/style.css",
+    "src/web-office.css",
     "src/main.ts",
     "src/session.ts",
     "scripts/bundle.py",
     "scripts/accept.mjs",
+    "scripts/word_cases.mjs",
     "tests/test_store.py",
+    "tests/test_word.py",
     "integration/test_homepage.py",
 ]
 notices = root / "dist/THIRD-PARTY-NOTICES.txt"
@@ -37,7 +60,18 @@ notices.write_text(
         package
         + "\n"
         + (root / "node_modules" / package / "LICENSE").read_text(encoding="utf-8")
-        for package in ("vue", "@lucide/vue")
+        for package in (
+            "vue",
+            "@lucide/vue",
+            "prosemirror-commands",
+            "prosemirror-keymap",
+            "prosemirror-model",
+            "prosemirror-state",
+            "prosemirror-view",
+            "prosemirror-transform",
+            "orderedmap",
+            "w3c-keyname",
+        )
     ),
     encoding="utf-8",
 )

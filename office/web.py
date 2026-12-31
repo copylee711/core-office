@@ -1,15 +1,23 @@
 import asyncio
+import base64
+import hashlib
 import json
 import re
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from zipfile import BadZipFile
 
+from docx.opc.exceptions import PackageNotFoundError
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from lxml.etree import XMLSyntaxError
+from PIL import Image
 from pydantic import ValidationError
 
+from . import docx_io, word
 from .store import Actor, Command, Problem, Store, check, digest
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
@@ -38,6 +46,7 @@ def mount(app, store, identity, allow_origin):
         if not allow_origin(ws):
             await ws.close(4403)
             return
+        preview = None
         auth = identity(ws)
         try:
             initial = await asyncio.to_thread(store.read, doc, auth)
@@ -119,12 +128,132 @@ def mount(app, store, identity, allow_origin):
                     count = 0
                     tick = time.monotonic()
                 count += 1
-                if len(raw) > 120000 or count > 60:
+                if len(raw) > 8_100_000 or count > 60:
                     await ws.close(1008)
                     return
                 msg = json.loads(raw)
                 if not isinstance(msg, dict):
                     raise TypeError()
+                if "file" in msg:
+                    await asyncio.to_thread(refresh)
+                    try:
+                        snap = await asyncio.to_thread(store.read, doc, authorized, seq)
+                        check(
+                            snap["fmt"] == "docx" and peer.actor.role != "view",
+                            "无权操作",
+                        )
+                        if msg["file"] == "open":
+                            if not isinstance(msg.get("data"), str):
+                                raise ValueError("文档数据无效")
+                            preview = None
+                            raw_file = base64.b64decode(msg["data"], validate=True)
+                            (
+                                model,
+                                warnings,
+                                revised_model,
+                                ext_revs,
+                            ) = await asyncio.to_thread(
+                                docx_io.read_docx_with_revisions, raw_file
+                            )
+                            await asyncio.to_thread(refresh)
+                            preview = (
+                                snap["state"]["epoch"],
+                                snap["state"]["rev"].get("body", 0),
+                                word.encode(model),
+                                raw_file,
+                                (word.encode(revised_model), ext_revs)
+                                if revised_model and ext_revs
+                                else None,
+                            )
+                            await ws.send_json(
+                                {
+                                    "type": "preview",
+                                    "model": model,
+                                    "warnings": warnings,
+                                    "revisions": len(ext_revs),
+                                    "hash": hashlib.sha256(raw_file).hexdigest(),
+                                    "base": snap["state"]["rev"].get("body", 0),
+                                    "epoch": snap["state"]["epoch"],
+                                }
+                            )
+                        elif msg["file"] == "save":
+                            s = snap["state"]
+                            vals = s["values"]
+                            model = (
+                                json.loads(vals["_word"])
+                                if vals.get("_word")
+                                else word.plain(vals.get("body", ""), vals)
+                            )
+                            data = await asyncio.to_thread(
+                                store.original, doc, authorized, s
+                            )
+                            original = data is not None
+                            if not original:
+                                body_rev = s["rev"].get("body", 0)
+                                pending_revs = [
+                                    p
+                                    for p in s.get("suggestions", {}).values()
+                                    if p.get("status") == "pending"
+                                    and p.get("target") == "body"
+                                    and p.get("base") == body_rev
+                                    and p.get("stamp", 0) >= peer.actor.since
+                                ]
+                                data = await asyncio.to_thread(
+                                    docx_io.write_docx,
+                                    model,
+                                    pending_revs or None,
+                                )
+                            command = Command(
+                                kind="export",
+                                op=uuid.uuid4().hex,
+                                base=s["content"],
+                                epoch=s["epoch"],
+                            )
+                            await asyncio.to_thread(
+                                store.apply,
+                                doc,
+                                authorized,
+                                command,
+                                hashlib.sha256(data).hexdigest(),
+                                original_export=original,
+                            )
+                            signal(True)
+                            await ws.send_json(
+                                {
+                                    "type": "download",
+                                    "original": original,
+                                    "name": vals["name"],
+                                    "data": base64.b64encode(data).decode(),
+                                    "rev": s["content"],
+                                }
+                            )
+                        else:
+                            raise ValueError("文档操作不支持")
+                    except (
+                        Problem,
+                        ValueError,
+                        KeyError,
+                        TypeError,
+                        BadZipFile,
+                        OSError,
+                        PackageNotFoundError,
+                        XMLSyntaxError,
+                        Image.DecompressionBombError,
+                    ) as exc:
+                        await asyncio.to_thread(refresh)
+                        await ws.send_json(
+                            {
+                                "type": "fileError",
+                                "message": str(exc)
+                                if isinstance(exc, Problem)
+                                or (
+                                    isinstance(exc, ValueError)
+                                    and str(exc).startswith(("文档", "暂不", "包含"))
+                                )
+                                else "文件处理失败。请检查格式、大小和图片，原稿未修改。",
+                            }
+                        )
+                    continue
                 if "before" in msg:
                     cursor = msg["before"]
                     if type(cursor) is not int or not 0 < cursor <= 2**53:
@@ -136,7 +265,7 @@ def mount(app, store, identity, allow_origin):
                     continue
                 if "focus" in msg:
                     if isinstance(msg["focus"], str) and re.fullmatch(
-                        r"body|[A-Z]\d{1,3}|(title|notes|subtitle):\d{1,3}",
+                        r"body|(?:s[1-9]\d?!)?[A-Z]\d{1,3}|(title|notes|subtitle|extra):\d{1,3}",
                         msg["focus"],
                     ):
                         await asyncio.to_thread(refresh)
@@ -157,10 +286,14 @@ def mount(app, store, identity, allow_origin):
                 await asyncio.to_thread(refresh)
                 try:
                     cmd = Command.model_validate(msg)
-                    n = await asyncio.to_thread(store.apply, doc, authorized, cmd)
+                    n = await asyncio.to_thread(
+                        store.apply, doc, authorized, cmd, preview=preview
+                    )
+                    if cmd.source:
+                        preview = None
                     signal(True)
                     await ws.send_json({"type": "ack", "op": cmd.op, "seq": n})
-                except (Problem, ValidationError) as exc:
+                except (Problem, ValidationError, ValueError, RecursionError) as exc:
                     await ws.send_json(
                         {
                             "type": "error",

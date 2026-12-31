@@ -27,3 +27,8 @@ R08	Core	历史窗格	history.png
 E01	Core	公式面板宽屏	math-wide.png
 E01	Core	公式面板窄屏	math-mobile.png
 C04	Core	引文管理宽屏	citation-wide.png
+N08 N10 N11	Core	页码菜单宽屏	number-menu.png
+N08 N10 N11	Core	页码菜单窄屏	number-menu-narrow.png
+N12	Core	管理页码	number-settings.png
+R05	Core	表格空格修订宽屏	table-revision.png
+R05	Core	表格空格修订窄屏	table-revision-narrow.png

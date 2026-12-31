@@ -1,0 +1,374 @@
+"""Canonical Word paragraphs and runs. Offsets in storage count Unicode code points."""
+
+import base64
+import io
+import json
+import re
+
+from PIL import Image
+
+from .equation import decode
+
+PAGE = {"w": 794, "h": 1123, "top": 96, "bottom": 96, "left": 120, "right": 120}
+PAGE_FORMATS = {
+    "lowerRoman",
+    "upperRoman",
+    "lowerLetter",
+    "upperLetter",
+    "numberInDash",
+}
+PAGE_OPT = {
+    "pageTotal",
+    "pageStart",
+    "pageFormat",
+    "header",
+    "footer",
+    "pageNum",
+    "watermark",
+    "bg",
+    "cols",
+}
+PARA = {
+    "span": r"[2-9]|1[0-6]",
+    "vmerge": r"restart|continue",
+    "align": "left|right|center|justify",
+    "style": "h[1-6]|compact|quote",
+    "list": "bullet|number",
+    "listStyle": "disc|circle|square|decimal|alpha|roman|cjk",
+    "break": "1",
+    "keepNext": "1|0",
+    "keepLines": "1|0",
+    "widow": "1|0",
+    "indent": r"\d{1,3}",
+    "first": r"-?\d{1,3}",
+    "line": r"[1-4](?:\.\d{1,2})?|0\.\d+",
+    "before": r"\d{1,3}",
+    "after": r"\d{1,3}",
+    "cell": r"[1-9]\d?/[1-9]\d?",
+    "shading": "#[0-9a-fA-F]{6}",
+    "border": "bottom|box|left",
+}
+RUN = {
+    "math": r".{1,4096}",
+    "cite": r".{1,2000}",
+    "wrap": r"left|right|block|behind|front",
+    "alt": r"[^\x00-\x1f\ud800-\udfff\ufffe\uffff]{1,180}",
+    "img": r"data:image/(?:png|jpeg);base64,[a-zA-Z0-9+/]+=*",
+    "width": r"[1-9]\d{0,2}",
+    "height": r"[1-9]\d{0,2}",
+    "lock": r"0|1",
+    "px": r"-?\d{1,4}",
+    "py": r"-?\d{1,4}",
+    "rot": r"-?(?:360|[12]?\d{1,2}|3[0-5]\d)",
+    "crop": r"\d{1,2},\d{1,2},\d{1,2},\d{1,2}",
+    "imgBorder": r"#[0-9a-fA-F]{6}:[1-6]",
+    "imgAlign": r"left|center|right",
+    "bold": "1|0",
+    "italic": "1|0",
+    "underline": "1|0",
+    "strike": "1|0",
+    "script": "sup|sub",
+    "color": "#[0-9a-fA-F]{6}",
+    "fill": "#[0-9a-fA-F]{6}",
+    "font": r"[\w .()（）+\-]{1,80}",
+    "size": r"[1-9]\d?(?:\.5)?|1[0-4]\d(?:\.5)?",
+    "link": r"(?:https?://[^\s<>\"']{1,500}|mailto:[^\s<>\"'@]+@[^\s<>\"']{1,200})",
+}
+LABELS = {
+    "math": "公式",
+    "cite": "引文",
+    "span": "合并单元格",
+    "vmerge": "纵向合并",
+    "wrap": "文字环绕",
+    "alt": "替换文字",
+    "img": "图片",
+    "width": "图片宽度",
+    "height": "图片高度",
+    "lock": "锁定纵横比",
+    "px": "水平位置",
+    "py": "垂直位置",
+    "rot": "图片旋转",
+    "crop": "图片裁剪",
+    "imgBorder": "图片边框",
+    "imgAlign": "图片对齐",
+    "align": "对齐",
+    "style": "段落样式",
+    "list": "列表",
+    "listStyle": "列表样式",
+    "break": "分页",
+    "keepNext": "与下段同页",
+    "keepLines": "段中不分页",
+    "widow": "孤行控制",
+    "indent": "缩进",
+    "first": "首行缩进",
+    "line": "行距",
+    "before": "段前",
+    "after": "段后",
+    "cell": "表格",
+    "shading": "段落底纹",
+    "border": "段落边框",
+    "bold": "加粗",
+    "italic": "斜体",
+    "underline": "下划线",
+    "strike": "删除线",
+    "script": "上下标",
+    "color": "文字颜色",
+    "fill": "高亮",
+    "font": "字体",
+    "size": "字号",
+    "link": "超链接",
+}
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("文档格式不支持或超出限制")
+
+
+def encode(model):
+    return json.dumps(model, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def plain(text, styles=None):
+    default = {
+        k[5:]: v for k, v in (styles or {}).items() if k.startswith("body@") and v
+    }
+    return {
+        "page": PAGE.copy(),
+        "blocks": [
+            {
+                **({"align": default["align"]} if "align" in default else {}),
+                "runs": [{"t": t, **{k: v for k, v in default.items() if k in RUN}}]
+                if t
+                else [],
+            }
+            for t in text.split("\n")
+        ],
+    }
+
+
+def text_of(model):
+    return "\n".join("".join(r["t"] for r in p["runs"]) for p in model["blocks"])
+
+
+def validate(model):
+    require(type(model) is dict and set(model) == {"page", "blocks"})
+    pg = model["page"]
+    require(
+        type(pg) is dict
+        and PAGE.keys() <= pg.keys()
+        and set(pg) <= PAGE.keys() | PAGE_OPT
+    )
+    require(all(type(pg[k]) is int and 0 <= pg[k] <= 2400 for k in PAGE))
+    for k in PAGE_OPT:
+        if k in pg:
+            v = pg[k]
+            require(type(v) is str and not re.search(r"[\x00-\x1f]", v))
+            if k in ("header", "footer"):
+                require(len(v) <= 200)
+            elif k == "watermark":
+                require(len(v) <= 40)
+            elif k == "pageNum":
+                require(not v or re.fullmatch(r"(top|bottom)-(left|center|right)", v))
+            elif k == "pageFormat":
+                require(v in PAGE_FORMATS)
+            elif k == "pageTotal":
+                require(v == "1")
+            elif k == "pageStart":
+                require(re.fullmatch(r"[1-9][0-9]{0,4}", v) and int(v) <= 32767)
+            elif k == "bg":
+                require(not v or re.fullmatch(r"#[0-9a-fA-F]{6}", v))
+            elif k == "cols":
+                require(v in ("", "1", "2", "3"))
+    require(
+        pg["w"] - pg["left"] - pg["right"] >= 200
+        and pg["h"] - pg["top"] - pg["bottom"] >= 240
+    )
+    rows = model["blocks"]
+    require(type(rows) is list and 0 < len(rows) <= 3000)
+    col = cols = 0
+    grid_width = 0
+    table_cols = 0
+    active_v: dict[int, int] = {}
+    next_v: dict[int, int] = {}
+    row_has_cont = False
+    for p in rows:
+        require(type(p) is dict and type(p.get("runs")) is list)
+        for k, v in p.items():
+            if k != "runs":
+                require(k in PARA and type(v) is str and re.fullmatch(PARA[k], v))
+        if p.get("cell"):
+            n, total = map(int, p["cell"].split("/"))
+            require(n == col + 1 and n <= total <= 16 and (not col or cols == total))
+            if n == 1:
+                active_v = next_v
+                next_v = {}
+                grid_width = 0
+                row_has_cont = False
+            offset = grid_width
+            span = int(p.get("span", "1"))
+            vm = p.get("vmerge")
+            if vm == "continue":
+                require(active_v.get(offset) == span and not p["runs"])
+                next_v[offset] = span
+                row_has_cont = True
+            elif vm == "restart":
+                next_v[offset] = span
+            grid_width += span
+            require(grid_width <= 16)
+            cols = total
+            col = n % cols
+            if col == 0:
+                if table_cols and table_cols != grid_width:
+                    require(not row_has_cont)
+                table_cols = grid_width
+        else:
+            require(not col and "span" not in p and "vmerge" not in p)
+            table_cols = 0
+            active_v = {}
+            next_v = {}
+        for r in p["runs"]:
+            require(
+                type(r) is dict
+                and type(r.get("t")) is str
+                and r["t"]
+                and not re.search(
+                    r"[\x00-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]", r["t"]
+                )
+            )
+            if "img" in r:
+                require(
+                    r["t"] == "\ufffc" and type(r["img"]) is str and "," in r["img"]
+                )
+                try:
+                    with Image.open(
+                        io.BytesIO(
+                            base64.b64decode(r["img"].split(",", 1)[1], validate=True)
+                        ),
+                        formats=["PNG", "JPEG"],
+                    ) as pic:
+                        require(pic.width * pic.height <= 16000000)
+                        pic.verify()
+                except Exception as exc:
+                    raise ValueError("图片无效") from exc
+            for k, v in r.items():
+                if k != "t":
+                    require(k in RUN and type(v) is str and re.fullmatch(RUN[k], v))
+            if "math" in r or "cite" in r:
+                require(r["t"] == "\ufffc" and len(r) == 2)
+                if "math" in r:
+                    decode(r["math"])
+                else:
+                    try:
+                        fields = json.loads(r["cite"])
+                    except (ValueError, RecursionError):
+                        raise ValueError("引文格式无效") from None
+                    require(
+                        isinstance(fields, list)
+                        and len(fields) == 4
+                        and all(
+                            isinstance(x, str)
+                            and len(x) <= 180
+                            and not re.search(
+                                r"[\x00-\x1f\ud800-\udfff\ufffe\uffff]", x
+                            )
+                            for x in fields
+                        )
+                        and all(fields[:3])
+                    )
+            if any(
+                k in r
+                for k in (
+                    "wrap",
+                    "alt",
+                    "height",
+                    "lock",
+                    "px",
+                    "py",
+                    "rot",
+                    "crop",
+                    "imgBorder",
+                    "imgAlign",
+                )
+            ):
+                require("img" in r)
+            if "crop" in r:
+                ct, cr, cb, cl = map(int, r["crop"].split(","))
+                require(ct + cb < 90 and cl + cr < 90)
+            if "px" in r:
+                require(-1200 <= int(r["px"]) <= 1200)
+            if "py" in r:
+                require(-1200 <= int(r["py"]) <= 1200)
+    require(
+        not col
+        and len(text_of(model)) <= 50000
+        and len(encode(model).encode()) <= 440000
+    )
+    return model
+
+
+def tokens(model):
+    out = []
+    for p in model["blocks"]:
+        out.append((None, {k: v for k, v in p.items() if k != "runs"}))
+        for r in p["runs"]:
+            style = {k: v for k, v in r.items() if k != "t"}
+            out.extend((c, style) for c in r["t"])
+    return out
+
+
+def rebuild(page, items):
+    blocks = []
+    last = None
+    for c, attrs in items:
+        if c is None:
+            blocks.append({**attrs, "runs": []})
+            last = None
+        else:
+            require(blocks)
+            if attrs != last or any(k in attrs for k in ("img", "math", "cite")):
+                blocks[-1]["runs"].append({**attrs, "t": ""})
+                last = attrs
+            blocks[-1]["runs"][-1]["t"] += c
+    return validate({"blocks": blocks, "page": page})
+
+
+def rebase(base, local, remote, merge):
+    # Page setup and text have independent baselines. Mark-only edits also
+    # participate in the overlap check, so no formatting can be silently lost.
+    page = remote["page"].copy()
+    for k in set(base["page"]) | set(local["page"]):
+        bv, lv, rv = base["page"].get(k), local["page"].get(k), page.get(k)
+        if lv != bv:
+            require(rv in (lv, bv))
+            if lv is None:
+                page.pop(k, None)
+            else:
+                page[k] = lv
+    a, b, c = map(tokens, (base, local, remote))
+    return rebuild(page, c if a == b else b if a == c else merge(a, b, c))
+
+
+def describe(old, new):
+    changes = []
+    if old["page"] != new["page"]:
+        changes.append("页面设置")
+    if len(old["blocks"]) != len(new["blocks"]):
+        changes.append("段落结构")
+    for i, (a, b) in enumerate(zip(old["blocks"], new["blocks"]), 1):
+        if a == b:
+            continue
+        keys = [k for k in PARA if a.get(k) != b.get(k)]
+        if "".join(r["t"] for r in a["runs"]) == "".join(r["t"] for r in b["runs"]):
+            for k in RUN:
+                if [r.get(k, "") for r in a["runs"] if k in r] != [
+                    r.get(k, "") for r in b["runs"] if k in r
+                ]:
+                    keys.append(k)
+            if not keys and a["runs"] != b["runs"]:
+                keys = list({k for r in b["runs"] + a["runs"] for k in r if k in RUN})
+        if keys:
+            changes.append(f"第 {i} 段 · " + "、".join(LABELS[k] for k in keys))
+        if len(changes) >= 4:
+            break
+    return "；".join(changes)

@@ -1,0 +1,42 @@
+import { reactive } from 'vue'
+import { standard, type Layout, type Styles } from './wordModel'
+
+export type HeadingItem = { level: number; text: string; offset: number }
+
+export const word = reactive({
+  attrs: {} as Styles,
+  layout: { ...standard } as Layout,
+  nav: '',
+  workspaceWidth: 0,
+  pages: 1,
+  current: 1,
+  selection: { start: 0, end: 0 },
+  inTable: false,
+  inPicture: false,
+  pictureWidth: 300,
+  pictureHeight: 0,
+  pictureWrap: '',
+  pictureLock: true,
+  pictureRot: 0,
+  pictureCrop: '0,0,0,0',
+  pictureBorder: '',
+  pictureAlign: '',
+  cellSpan: 1,
+  cellRowSpan: 1,
+  canMerge: false,
+  canMergeDown: false,
+  hasTableRectSel: false,
+  markup: 'full',
+  trackScope: 'off',
+  activeRevision: 0,
+  activeLink: '',
+  painter: null as Styles | null,
+  showMarks: false,
+  separatePages: true,
+  headings: [] as HeadingItem[],
+  stats: { chars: 0, charsWithSpaces: 0, cjk: 0, englishWords: 0, paragraphs: 1 },
+  search: { query: '', caseSensitive: false, wholeWord: false, activeIndex: 0, total: 0 },
+  run: (_key: string, _value = '') => {},
+  select: (_from: number, _to: number) => {},
+  replace: (_find: string, _replacement: string, _all = false): number => 0,
+})

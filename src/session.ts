@@ -7,6 +7,13 @@ export type Person = {
   cursor?: [number, number, number]
 }
 export type Entry = {
+  formatting?: string
+  source?: string
+  originalHash?: string
+  changes?: { target: string; before: string; after: string }[]
+  artifact?: string
+  oldWord?: string
+  newWord?: string
   change?: { start: number; removed: string; inserted: string }
   epoch: number
   anchor?: { start: number; end: number; quote: string; lost?: boolean }
@@ -17,6 +24,7 @@ export type Entry = {
   target: string
   stamp: number
   ref: number
+  base?: number
   text?: string
   before?: string
   after?: string
@@ -39,6 +47,9 @@ type State = {
   review?: { seq: number; status: string; author: string; name: string; by: string }
 }
 type Action = {
+  rich?: string
+  source?: string
+  ops?: { target: string; value: string }[]
   start?: number
   end?: number
   kind: string
@@ -49,7 +60,15 @@ type Action = {
   op: string
   epoch: number
 }
-type Draft = { value: string; base: number; epoch: number; blocked?: boolean }
+type Draft = {
+  suggest?: boolean
+  rich?: string
+  source?: string
+  value: string
+  base: number
+  epoch: number
+  blocked?: boolean
+}
 export const state = ref<State>({ values: {}, rev: {}, seq: 0, content: 0, epoch: 1 })
 export const actor = ref<Person>({ id: '', name: '', role: 'view' }),
   members = ref<Person[]>([]),
@@ -97,10 +116,22 @@ function pump() {
     ws.send(JSON.stringify(cmd))
   }
 }
-export function edit(key: string, value: string) {
+export function edit(
+  key: string,
+  value: string,
+  rich?: string,
+  source?: string,
+  origin?: { base: number; epoch: number },
+) {
   if (readonly.value) return
-  const d = drafts[key] ?? { base: state.value.rev[key] || 0, epoch: state.value.epoch, value }
-  drafts[key] = { ...d, value }
+  const d = drafts[key] ?? {
+    base: state.value.rev[key] || 0,
+    epoch: state.value.epoch,
+    value,
+    suggest: mode.value === '建议',
+    ...origin,
+  }
+  drafts[key] = { ...d, value, rich, source: source || drafts[key]?.source }
   clearTimeout(timers.get(key))
   timers.set(
     key,
@@ -110,13 +141,19 @@ export function edit(key: string, value: string) {
 export function flush(key: string) {
   const d = drafts[key]
   if (!d || d.blocked || queue.some((a) => a.target === key)) return
-  if (d.value === state.value.values[key] || (!d.value && !state.value.values[key])) {
+  if (
+    !d.source &&
+    (!d.rich || d.rich === state.value.values._word) &&
+    (d.value === state.value.values[key] || (!d.value && !state.value.values[key]))
+  ) {
     delete drafts[key]
     return
   }
-  send(mode.value === '建议' ? 'suggest' : 'set', {
+  send(d.suggest ? 'suggest' : 'set', {
     target: key,
     value: d.value,
+    rich: d.rich,
+    source: d.source,
     base: d.base,
     epoch: d.epoch,
   })
@@ -128,8 +165,20 @@ export function setValue(key: string, value: string) {
   if (!readonly.value && get(key) !== value)
     send(mode.value === '建议' ? 'suggest' : 'set', { target: key, value, base: state.value.rev[key] || 0 })
 }
+export function batchValues(ops: { target: string; value: string }[], label = '') {
+  if (readonly.value || !ops.length) return
+  if (mode.value === '建议') {
+    error.value = '批量操作暂不支持建议模式，未修改正文'
+    return
+  }
+  if (ops.length > 250) {
+    error.value = '批量操作超过 250 项，未提交任何修改'
+    return
+  }
+  send('batch', { ops, value: label, base: state.value.content })
+}
 let cursorTimeout = 0
-export function cursor(el: HTMLTextAreaElement) {
+export function cursor(el: { selectionStart: number; selectionEnd: number }) {
   clearTimeout(cursorTimeout)
   cursorTimeout = window.setTimeout(() => {
     if (
@@ -137,7 +186,7 @@ export function cursor(el: HTMLTextAreaElement) {
       target.value === 'body' &&
       !drafts.body &&
       ws.readyState === 1 &&
-      document.activeElement === el
+      document.activeElement?.classList.contains('ProseMirror')
     )
       ws.send(
         JSON.stringify({
@@ -150,6 +199,15 @@ export function cursor(el: HTMLTextAreaElement) {
 export function focus(key: string) {
   target.value = key
   if (online.value && ws.readyState === 1) ws.send(JSON.stringify({ focus: key }))
+}
+export const transferring = ref(false)
+export function fileMessage(file: 'open' | 'save', data?: string) {
+  if (!online.value || pending.value || transferring.value || ws.readyState !== 1) {
+    error.value = '请等待同步完成后重试'
+    return
+  }
+  transferring.value = true
+  ws.send(JSON.stringify({ file, data }))
 }
 function connect() {
   const id = location.pathname.split('/').pop()
@@ -165,6 +223,11 @@ function connect() {
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data)
     if (m.members) members.value = m.members
+    if (['preview', 'download', 'fileError'].includes(m.type)) {
+      transferring.value = false
+      window.dispatchEvent(new CustomEvent('word-file', { detail: m }))
+      return
+    }
     if (m.type === 'history') {
       const seen = new Set(events.value.map((e) => e.seq))
       events.value.push(...m.events.filter((e: Entry) => !seen.has(e.seq)))
@@ -216,9 +279,15 @@ function connect() {
       const key = a.target
       if (key && drafts[key] && ['set', 'suggest'].includes(a.kind)) {
         const d = drafts[key]
-        if (d.value === a.value) delete drafts[key]
-        else if (m.state.rev[key] === acknowledged && m.state.values[key] === a.value) d.base = acknowledged
-        else {
+        if (d.value === a.value && d.rich === a.rich) delete drafts[key]
+        else if (
+          m.state.rev[key] === acknowledged &&
+          m.state.values[key] === a.value &&
+          (!a.rich || m.state.values._word === a.rich)
+        ) {
+          d.base = acknowledged
+          d.source = undefined
+        } else {
           d.blocked = true
           error.value = '同步期间出现新修改，请确认草稿'
         }
@@ -227,13 +296,12 @@ function connect() {
       inFlight = ''
       acknowledged = 0
       if (key) flush(key)
-      if (key === 'body' && document.activeElement instanceof HTMLTextAreaElement)
-        cursor(document.activeElement)
     }
     if (first) focus(target.value)
     pump()
   }
   ws.onclose = (e) => {
+    transferring.value = false
     online.value = false
     inFlight = ''
     acknowledged = 0
@@ -248,28 +316,50 @@ function connect() {
     if (!stopped) setTimeout(connect, 1200)
   }
 }
-export const undoable = computed(() =>
-  events.value.find(
-    (e) =>
-      e.actor === actor.value.id &&
-      ['set', 'redo'].includes(e.kind) &&
-      e.target !== 'slides' &&
-      e.epoch === state.value.epoch &&
-      (state.value.rev[e.target] === e.seq ||
-        (e.target === 'body' &&
-          !events.value.some(
-            (l) => l.seq > e.seq && l.target === 'body' && l.actor === actor.value.id && l.change,
-          ))),
-  ),
-)
-export const redoable = computed(() =>
-  events.value.find(
-    (e) => e.actor === actor.value.id && e.kind === 'undo' && state.value.rev[e.target] === e.seq,
-  ),
-)
+// Reconstruct only the authenticated member's history. Undo and redo each
+// become a new event; their original events are never edited or re-attributed.
+const stacks = computed(() => {
+  const back: Entry[] = []
+  const forward: Entry[] = []
+  for (const e of [...events.value].reverse()) {
+    if (e.epoch !== state.value.epoch || e.target === 'slides') continue
+    if (!['set', 'batch', 'undo', 'redo', 'accept'].includes(e.kind)) continue
+    if (e.actor !== actor.value.id || e.kind === 'accept') {
+      if (e.target !== 'body') {
+        for (let i = back.length - 1; i >= 0; i--) if (back[i].target === e.target) back.splice(i, 1)
+        for (let i = forward.length - 1; i >= 0; i--) if (forward[i].target === e.target) forward.splice(i, 1)
+      } else if (e.kind === 'accept') {
+        for (let i = forward.length - 1; i >= 0; i--) if (forward[i].target === 'body') forward.splice(i, 1)
+      }
+      continue
+    }
+    if (e.kind === 'set' || e.kind === 'batch') {
+      back.push(e)
+      forward.length = 0
+    } else if (e.kind === 'undo') {
+      if (back.at(-1)?.seq === e.ref) back.pop()
+      forward.push(e)
+    } else if (e.kind === 'redo') {
+      if (forward.at(-1)?.seq === e.ref) forward.pop()
+      back.push(e)
+    }
+  }
+  return { back, forward }
+})
+export const undoable = computed(() => stacks.value.back.at(-1))
+export const redoable = computed(() => stacks.value.forward.at(-1))
 export function undo(redo = false) {
+  if (readonly.value) return
+  if (!redo && !queue.length) {
+    const key = Object.keys(drafts).find((k) => !drafts[k].blocked)
+    if (key) {
+      clearTimeout(timers.get(key))
+      delete drafts[key]
+      return
+    }
+  }
   const e = redo ? redoable.value : undoable.value
-  if (!readonly.value && e && !pending.value) send(redo ? 'redo' : 'undo', { ref: e.seq })
+  if (e && !pending.value) send(redo ? 'redo' : 'undo', { ref: e.seq })
 }
 watch(mode, () => {
   if (mode.value === '建议') panel.value = '修订'

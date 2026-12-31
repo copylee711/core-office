@@ -1,0 +1,1180 @@
+"""Editable, explicitly scoped DOCX exchange. Never execute links or copy active parts."""
+
+import base64
+import io
+import json
+import re
+from zipfile import ZipFile
+
+from docx import Document
+from docx.enum.section import WD_ORIENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Pt, RGBColor
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+from docx.text.run import Run
+from lxml import etree
+from PIL import Image
+
+VML = "{urn:schemas-microsoft-com:vml}"
+NUM_FORMAT = {
+    "roman": "lowerRoman",
+    "alpha": "lowerLetter",
+    "cjk": "chineseCounting",
+    "decimal": "decimal",
+}
+BULLETS = {"circle": "○", "square": "▪", "disc": "•"}
+
+from .equation import read_math, write_math
+from .word import PAGE, PAGE_FORMATS, RUN, require, validate
+
+ALIGN = {
+    "left": Align.LEFT,
+    "center": Align.CENTER,
+    "right": Align.RIGHT,
+    "justify": Align.JUSTIFY,
+}
+MARGINS = {
+    "w": "page_width",
+    "h": "page_height",
+    **{k: k + "_margin" for k in ("left", "right", "top", "bottom")},
+}
+SPACING = {
+    "indent": "left_indent",
+    "first": "first_line_indent",
+    "before": "space_before",
+    "after": "space_after",
+}
+
+
+def _check(data, warnings):
+    require(0 < len(data) <= 6_000_000)
+    with ZipFile(io.BytesIO(data)) as package:
+        files = package.infolist()
+        require(len(files) < 1500 and sum(i.file_size for i in files) < 32_000_000)
+        require(
+            len(set(package.namelist())) == len(files)
+            and "word/document.xml" in package.namelist()
+        )
+        for item in files:
+            name = item.filename.lower()
+            require(
+                not name.startswith("/")
+                and ".." not in name.split("/")
+                and not item.flag_bits & 1
+            )
+            require(
+                "vbaproject" not in name
+                and "activex" not in name
+                and "embeddings/" not in name
+            )
+            if name.endswith((".xml", ".rels")):
+                raw = package.read(item)
+                require(
+                    b"<!DOCTYPE" not in raw.upper().replace(b"\x00", b"")
+                    and b"macroenabled" not in raw.lower()
+                )
+                if name.endswith(".rels") and b"External" in raw:
+                    warnings.add("保留支持的超链接，不请求外部资源")
+        body = package.read("word/document.xml")
+        if re.search(
+            rb"<w:(?:footnoteReference|endnoteReference|commentReference|commentRangeStart)\b",
+            body,
+        ):
+            warnings.add("原文件的脚注、尾注或批注不会导入")
+        if re.search(
+            rb"<w:(?:moveFrom|moveTo|rPrChange|pPrChange|tblGridChange|trPrChange|tcPrChange|sectPrChange)\b",
+            body,
+        ):
+            raise ValueError(
+                "包含暂不支持的修订类型（移动、格式或表格结构修订），请先在 Word 中处理"
+            )
+        if re.search(
+            rb"<(?:w:(?:sdt|fldChar|txbxContent|instrText|pict)|c:chart|v:shape)\b",
+            body,
+        ):
+            warnings.add("域、文本框、图表或内容控件可能被简化或省略")
+
+
+def _image(blob, width, warnings):
+    with Image.open(io.BytesIO(blob), formats=["PNG", "JPEG"]) as probe:
+        require(probe.width * probe.height <= 16000000)
+        fmt = probe.format.lower()
+        probe.verify()
+    if len(blob) > 160000:
+        warnings.add("较大的插图已缩小")
+        with Image.open(io.BytesIO(blob), formats=["PNG", "JPEG"]) as image:
+            for max_dim, quality in ((1050, 78), (720, 68)):
+                image.thumbnail((max_dim, max_dim))
+                result = io.BytesIO()
+                image.convert("RGB").save(result, format="JPEG", quality=quality)
+                blob = result.getvalue()
+                fmt = "jpeg"
+                if len(blob) <= 160000:
+                    break
+    return {
+        "t": "\ufffc",
+        "img": "data:image/" + fmt + ";base64," + base64.b64encode(blob).decode(),
+        "width": str(min(999, max(1, width))),
+    }
+
+
+def _marks(run):
+    marks = {}
+    for key in ("bold", "italic", "underline", "strike"):
+        toggle = getattr(run.font, key)
+        if toggle is not None:
+            marks[key] = "1" if toggle else "0"
+    if run.font.superscript or run.font.subscript:
+        marks["script"] = "sup" if run.font.superscript else "sub"
+    if run.font.color.rgb:
+        marks["color"] = "#" + str(run.font.color.rgb)
+    if run.font.size:
+        half_pt = round(min(149.5, max(1.0, run.font.size.pt)) * 2) / 2
+        marks["size"] = f"{half_pt:g}"
+    fonts = run._r.xpath("./w:rPr/w:rFonts")
+    name = (fonts[0].get(qn("w:eastAsia")) if fonts else None) or run.font.name
+    if name and re.fullmatch(RUN["font"], name):
+        marks["font"] = name
+    shades = run._r.xpath("./w:rPr/w:shd/@w:fill")
+    if shades and re.fullmatch("[a-fA-F0-9]{6}", shades[0]):
+        marks["fill"] = "#" + shades[0]
+    elif run.font.highlight_color:
+        marks["fill"] = {
+            "YELLOW": "#FFFF00",
+            "BRIGHT_GREEN": "#00FF00",
+            "PINK": "#FF00FF",
+            "TURQUOISE": "#00FFFF",
+        }.get(run.font.highlight_color.name, "#FFFF00")
+    return marks
+
+
+FLOW = {
+    "keepNext": "keep_with_next",
+    "keepLines": "keep_together",
+    "widow": "widow_control",
+}
+
+
+def _paragraph(p, warnings, numbers, rev_mode="base", rev_log=None):
+    attrs = {}
+    style = p.style.name if p.style else ""
+    heading = re.search(r"(?:Heading|标题)\s*([1-6])", style, re.IGNORECASE)
+    if heading:
+        attrs["style"] = "h" + heading[1]
+    elif style == "No Spacing":
+        attrs["style"] = "compact"
+    elif style in ("Quote", "Intense Quote", "引用"):
+        attrs["style"] = "quote"
+    elif style.startswith("List Bullet"):
+        attrs["list"] = "bullet"
+    elif style.startswith("List Number"):
+        attrs["list"] = "number"
+    elif style not in ("Normal", "", "正文", "Table Normal"):
+        warnings.add("自定义样式按通用文字处理")
+    num = p._p.xpath("./w:pPr/w:numPr/w:numId/@w:val")
+    if num and num[0] != "0":
+        attrs["list"], variant = numbers.get(num[0], ("number", None))
+        if variant:
+            attrs["listStyle"] = variant
+        else:
+            warnings.add("部分编号或项目符号样式已简化")
+    p_shd = p._p.xpath("./w:pPr/w:shd/@w:fill")
+    if p_shd and re.fullmatch("[a-fA-F0-9]{6}", p_shd[0]):
+        attrs["shading"] = "#" + p_shd[0].upper()
+    p_bdr = p._p.xpath("./w:pPr/w:pBdr")
+    if p_bdr:
+        sides = {
+            child.tag.split("}")[-1]
+            for child in p_bdr[0]
+            if child.get(qn("w:val")) not in (None, "none", "nil")
+        }
+        if {"top", "bottom", "left", "right"} <= sides:
+            attrs["border"] = "box"
+        elif "bottom" in sides:
+            attrs["border"] = "bottom"
+        elif "left" in sides:
+            attrs["border"] = "left"
+    fmt = p.paragraph_format
+    for key, attr in FLOW.items():
+        value = getattr(fmt, attr)
+        if value is not None:
+            attrs[key] = "1" if value else "0"
+    if fmt.page_break_before:
+        attrs["break"] = "1"
+    if p.alignment is not None:
+        attrs["align"] = next((k for k, v in ALIGN.items() if v == p.alignment), "left")
+    for k, key in SPACING.items():
+        length = getattr(fmt, key)
+        if length is not None:
+            attrs[k] = str(
+                min(999, max(-999 if k == "first" else 0, round(length.pt * 4 / 3)))
+            )
+    if isinstance(fmt.line_spacing, float):
+        attrs["line"] = f"{min(4, max(0.8, round(fmt.line_spacing, 2))):g}"
+    elif fmt.line_spacing:
+        warnings.add("固定行距使用默认行距")
+    elif p.style and isinstance(p.style.paragraph_format.line_spacing, float):
+        inherited = p.style.paragraph_format.line_spacing
+        if inherited != 1.5 and style == "Normal":
+            attrs["line"] = f"{min(4, max(0.8, round(inherited, 2))):g}"
+    blocks = [{**attrs, "runs": []}]
+
+    def append_run(node, extra_marks=None):
+        run = Run(node, p)
+        marks = _marks(run)
+        if extra_marks:
+            marks.update(extra_marks)
+        for el in node:
+            if el.tag == qn("w:br") and el.get(qn("w:type")) == "page":
+                blocks.append({**attrs, "break": "1", "runs": []})
+            elif el.tag == qn("w:drawing"):
+                try:
+                    image_id = el.xpath(".//a:blip/@r:embed")[0]
+                    blob = p.part.related_parts[image_id].blob
+                    extent_cx = el.xpath(".//wp:extent/@cx")[0]
+                    extent_cy = el.xpath(".//wp:extent/@cy")
+                    w_px = round(int(extent_cx) / 9525)
+                    blocks[-1]["runs"].append(_image(blob, w_px, warnings))
+                    item = blocks[-1]["runs"][-1]
+                    if extent_cy:
+                        h_px = max(1, min(999, round(int(extent_cy[0]) / 9525)))
+                        with Image.open(
+                            io.BytesIO(blob), formats=["PNG", "JPEG"]
+                        ) as probe:
+                            expected_h = round(
+                                w_px * probe.height / max(1, probe.width)
+                            )
+                        if abs(h_px - expected_h) > max(4, round(expected_h * 0.05)):
+                            item["height"] = str(h_px)
+                            item["lock"] = "0"
+                    desc = el.xpath(".//wp:docPr/@descr")
+                    if desc and desc[0].strip():
+                        item["alt"] = " ".join(desc[0].split())[:180]
+                    anchor = el.find(qn("wp:anchor"))
+                    if anchor is not None:
+                        behind = anchor.get("behindDoc") in ("1", "true")
+                        align_el = anchor.find(
+                            qn("wp:positionH") + "/" + qn("wp:align")
+                        )
+                        off_h_el = anchor.find(
+                            qn("wp:positionH") + "/" + qn("wp:posOffset")
+                        )
+                        off_v_el = anchor.find(
+                            qn("wp:positionV") + "/" + qn("wp:posOffset")
+                        )
+                        align_h = (
+                            align_el.text
+                            if align_el is not None and align_el.text
+                            else ""
+                        )
+                        off_h = (
+                            off_h_el.text
+                            if off_h_el is not None and off_h_el.text
+                            else ""
+                        )
+                        off_v = (
+                            off_v_el.text
+                            if off_v_el is not None and off_v_el.text
+                            else ""
+                        )
+                        px_val = (
+                            round(int(off_h) / 9525)
+                            if off_h.lstrip("-").isdigit()
+                            else 0
+                        )
+                        py_val = (
+                            round(int(off_v) / 9525)
+                            if off_v.lstrip("-").isdigit()
+                            else 0
+                        )
+                        px_val = max(-1200, min(1200, px_val))
+                        py_val = max(-1200, min(1200, py_val))
+                        if align_h in ("left", "center", "right"):
+                            item["imgAlign"] = str(align_h)
+                        if anchor.find(qn("wp:wrapNone")) is not None:
+                            item["wrap"] = "behind" if behind else "front"
+                        elif anchor.find(qn("wp:wrapTopAndBottom")) is not None:
+                            item["wrap"] = "block"
+                        elif (
+                            anchor.find(qn("wp:wrapSquare")) is not None
+                            or anchor.find(qn("wp:wrapTight")) is not None
+                        ):
+                            if align_h in ("left", "right"):
+                                item["wrap"] = str(align_h)
+                            else:
+                                item["wrap"] = "right" if px_val > 220 else "left"
+                        if px_val:
+                            item["px"] = str(px_val)
+                        if py_val:
+                            item["py"] = str(py_val)
+                    rot_attr = el.xpath(".//pic:spPr/a:xfrm/@rot")
+                    if rot_attr and rot_attr[0].lstrip("-").isdigit():
+                        deg = round(int(rot_attr[0]) / 60000) % 360
+                        if deg:
+                            item["rot"] = str(deg)
+                    src_rect = el.xpath(".//pic:blipFill/a:srcRect")
+                    if src_rect:
+                        sr = src_rect[0]
+                        ct = max(0, min(89, round(int(sr.get("t", "0")) / 1000)))
+                        cr = max(0, min(89, round(int(sr.get("r", "0")) / 1000)))
+                        cb = max(0, min(89, round(int(sr.get("b", "0")) / 1000)))
+                        cl = max(0, min(89, round(int(sr.get("l", "0")) / 1000)))
+                        if any((ct, cr, cb, cl)) and ct + cb < 90 and cl + cr < 90:
+                            item["crop"] = f"{ct},{cr},{cb},{cl}"
+                    ln_els = el.xpath(".//pic:spPr/a:ln")
+                    if ln_els:
+                        ln = ln_els[0]
+                        clr_el = ln.find(qn("a:solidFill") + "/" + qn("a:srgbClr"))
+                        clr_val = clr_el.get("val") if clr_el is not None else ""
+                        if clr_val and re.fullmatch("[0-9a-fA-F]{6}", clr_val):
+                            lw = ln.get("w")
+                            bw = (
+                                max(1, min(6, round(int(lw) / 12700)))
+                                if lw and lw.isdigit()
+                                else 1
+                            )
+                            item["imgBorder"] = f"#{clr_val.upper()}:{bw}"
+                except (
+                    KeyError,
+                    IndexError,
+                    ValueError,
+                    OSError,
+                    Image.DecompressionBombError,
+                ):
+                    warnings.add("部分图片或绘图不支持，已省略")
+            elif el.tag in (
+                qn("w:t"),
+                qn("w:delText"),
+                qn("w:tab"),
+                qn("w:br"),
+                qn("w:cr"),
+            ):
+                text = (
+                    el.text
+                    if el.tag in (qn("w:t"), qn("w:delText"))
+                    else "\t"
+                    if el.tag == qn("w:tab")
+                    else "\n"
+                )
+                if text:
+                    text = re.sub(
+                        r"[\x00-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]",
+                        "",
+                        text.replace("\r\n", "\n").replace("\r", "\n"),
+                    )
+                if text:
+                    runs = blocks[-1]["runs"]
+                    if (
+                        runs
+                        and {k: v for k, v in runs[-1].items() if k != "t"} == marks
+                    ):
+                        runs[-1]["t"] += text
+                    else:
+                        runs.append({"t": text, **marks})
+
+    for node in p._p.xpath(
+        "./w:r|./w:hyperlink|./w:ins|./w:del|./m:oMath|./m:oMathPara"
+    ):
+        if node.tag in (qn("w:ins"), qn("w:del")):
+            is_ins = node.tag == qn("w:ins")
+            author = (node.get(qn("w:author")) or "外部作者")[:80]
+            date = (node.get(qn("w:date")) or "")[:40]
+            rev_text = "".join(
+                t.text or ""
+                for t in node.iter()
+                if t.tag in (qn("w:t"), qn("w:delText"))
+            )
+            if rev_log is not None and rev_text:
+                rev_log.append(
+                    {
+                        "kind": "ins" if is_ins else "del",
+                        "author": author,
+                        "date": date,
+                        "text": rev_text[:400],
+                    }
+                )
+            include = (rev_mode == "revised" and is_ins) or (
+                rev_mode == "base" and not is_ins
+            )
+            if include:
+                for child in node:
+                    if child.tag in (qn("m:oMath"), qn("m:oMathPara")):
+                        for math in child.iter(qn("m:oMath")):
+                            try:
+                                blocks[-1]["runs"].append(read_math(math))
+                            except ValueError:
+                                warnings.add("部分公式结构不支持，已保留可读取的文字")
+                    elif child.tag == qn("w:hyperlink"):
+                        for r_child in child.findall(qn("w:r")):
+                            append_run(r_child)
+                    elif child.tag == qn("w:r"):
+                        append_run(child)
+            continue
+        if node.tag in (qn("m:oMath"), qn("m:oMathPara")):
+            for math in node.iter(qn("m:oMath")):
+                try:
+                    blocks[-1]["runs"].append(read_math(math))
+                except ValueError:
+                    warnings.add("部分公式结构不支持，已保留可读取的文字")
+                    txt = "".join(t.text or "" for t in math.iter(qn("m:t")))
+                    if txt:
+                        blocks[-1]["runs"].append({"t": txt})
+            continue
+        if node.tag == qn("w:hyperlink"):
+            rid = node.get(qn("r:id"))
+            rel = p.part.rels.get(rid) if rid else None
+            url = (
+                rel.target_ref
+                if rel
+                and rel.is_external
+                and re.fullmatch(RUN["link"], rel.target_ref or "")
+                else None
+            )
+            extra = {"link": url} if url else None
+            for child in node.xpath("./w:r"):
+                append_run(child, extra)
+        else:
+            append_run(node)
+    return blocks
+
+
+def _footer_text(paragraph):
+    # After Word saves a PAGE field the last computed number is also in a w:t.
+    # Keep surrounding literals, but never turn that transient result into text.
+    result = []
+    fields = []
+    for node in paragraph._p.iter():
+        if node.tag == qn("w:fldChar"):
+            kind = node.get(qn("w:fldCharType"))
+            if kind == "begin":
+                fields.append("")
+            elif kind == "end" and fields:
+                fields.pop()
+        elif node.tag == qn("w:instrText") and fields:
+            fields[-1] += node.text or ""
+        elif node.tag == qn("w:t"):
+            if any(
+                re.match(r"^\s*(?:PAGE|NUMPAGES)\b", s, re.IGNORECASE) for s in fields
+            ):
+                continue
+            if any(
+                re.match(
+                    r"^\s*(?:PAGE|NUMPAGES)\b", f.get(qn("w:instr"), ""), re.IGNORECASE
+                )
+                for f in node.iterancestors(qn("w:fldSimple"))
+            ):
+                continue
+            result.append(node.text or "")
+    return "".join(result).strip()
+
+
+def read_docx(data, revisions_out=None, rev_mode="base"):
+    warnings = set()
+    _check(data, warnings)
+    doc = Document(io.BytesIO(data))
+    rev_log = []
+    page = PAGE.copy()
+    bg = doc._element.xpath("./w:background/@w:color")
+    if bg and re.fullmatch("[0-9a-fA-F]{6}", bg[0]):
+        page["bg"] = "#" + bg[0]
+    if len(doc.sections) > 1:
+        warnings.add("多节文档统一使用第一节页面设置")
+    if doc.sections:
+        for k, key in MARGINS.items():
+            length = getattr(doc.sections[0], key)
+            if length is not None:
+                px = round(length.pt * 4 / 3)
+                if not 0 <= px <= 2400:
+                    warnings.add("超出范围的页面尺寸已按默认范围调整")
+                    px = min(2400, max(0, px))
+                page[k] = px
+        if (
+            page["w"] - page["left"] - page["right"] < 200
+            or page["h"] - page["top"] - page["bottom"] < 240
+        ):
+            warnings.add("异常页边距已恢复为标准页面设置")
+            page = PAGE.copy()
+        sec0 = doc.sections[0]
+        cols_attr = sec0._sectPr.xpath("./w:cols/@w:num")
+        if cols_attr and cols_attr[0] in ("2", "3"):
+            page["cols"] = str(cols_attr[0])
+        for path in sec0.header._element.iter(VML + "textpath"):
+            text = path.get("string")
+            if text:
+                page["watermark"] = text[:40]
+                if len(text) > 40:
+                    warnings.add("水印仅保留前 40 字")
+                break
+        for part, key, edge in [
+            (sec0.header, "header", "top"),
+            (sec0.footer, "footer", "bottom"),
+        ]:
+            lines = []
+            for para in part.paragraphs:
+                fields = para._p.xpath(
+                    ".//w:fldSimple/@w:instr | .//w:instrText/text()"
+                )
+                codes = {f.strip().split()[0].upper() for f in fields if f.strip()}
+                text = _footer_text(para)
+                if "PAGE" in codes:
+                    if page.get("pageNum"):
+                        warnings.add("多处页码仅保留首个位置")
+                    else:
+                        # Word removes explicit left alignment on a standalone
+                        # field paragraph. Keep the old inline footer fallback.
+                        alignment = para.alignment
+                        if alignment is None and para.style is not None:
+                            alignment = para.style.paragraph_format.alignment
+                        side = {
+                            Align.RIGHT: "right",
+                            Align.LEFT: "left",
+                            Align.CENTER: "center",
+                        }.get(alignment, "left" if text in ("", "/") else "center")
+                        page["pageNum"] = edge + "-" + side
+                        if "NUMPAGES" in codes:
+                            page["pageTotal"] = "1"
+                    if "NUMPAGES" in codes and text == "/":
+                        text = ""
+                if text:
+                    lines.append(text)
+            if lines:
+                page[key] = re.sub(r"[\x00-\x1f]", "", " ".join(lines))[:200]
+        pgnum = sec0._sectPr.find(qn("w:pgNumType"))
+        if pgnum is not None:
+            fmt = pgnum.get(qn("w:fmt"), "decimal")
+            start = pgnum.get(qn("w:start"))
+            if fmt in PAGE_FORMATS:
+                page["pageFormat"] = fmt
+            elif fmt != "decimal":
+                warnings.add("不支持的页码格式已改用十进制")
+            if start:
+                if re.fullmatch(r"[1-9][0-9]{0,4}", start) and int(start) <= 32767:
+                    page["pageStart"] = start
+                else:
+                    warnings.add("超出范围的页码起始值已恢复默认")
+    numbers = {}
+    parts = doc.part.rels.values()
+    for rel in parts:
+        if rel.reltype.endswith("/numbering") and not rel.is_external:
+            root = rel.target_part.element
+            formats = {}
+            for abstract in root.findall(qn("w:abstractNum")):
+                fmt = abstract.find(".//" + qn("w:numFmt"))
+                if fmt is not None:
+                    kind = fmt.get(qn("w:val"))
+                    label = abstract.find(".//" + qn("w:lvlText"))
+                    glyph = label.get(qn("w:val")) if label is not None else ""
+                    options = BULLETS if kind == "bullet" else NUM_FORMAT
+                    style = next(
+                        (
+                            k
+                            for k, v in options.items()
+                            if v == (glyph if kind == "bullet" else kind)
+                        ),
+                        None,
+                    )
+                    formats[abstract.get(qn("w:abstractNumId"))] = (
+                        "bullet" if kind == "bullet" else "number",
+                        style,
+                    )
+            for num in root.findall(qn("w:num")):
+                aid = num.find(qn("w:abstractNumId"))
+                if aid is not None:
+                    numbers[num.get(qn("w:numId"))] = formats.get(
+                        aid.get(qn("w:val")), ("number", None)
+                    )
+    blocks = []
+    for el in doc.iter_inner_content():
+        if isinstance(el, Table):
+            require(
+                0 < len(el.columns) <= 16 and len(el.rows) * len(el.columns) <= 2000
+            )
+            if el._tbl.xpath(".//w:tbl"):
+                raise ValueError("暂不支持嵌套表格，原稿未修改")
+            table_rows = []
+            for tr in el._tbl.findall(qn("w:tr")):
+                tcs = tr.findall(qn("w:tc"))
+                if not tcs:
+                    continue
+                row_blocks = []
+                offset = 0
+                for i, tc in enumerate(tcs, 1):
+                    gs = tc.xpath("./w:tcPr/w:gridSpan/@w:val")
+                    span = int(gs[0]) if gs and gs[0].isdigit() else 1
+                    vm_els = tc.findall(qn("w:tcPr") + "/" + qn("w:vMerge"))
+                    vmerge = None
+                    if vm_els:
+                        vval = vm_els[0].get(qn("w:val"))
+                        vmerge = "restart" if vval == "restart" else "continue"
+                    cell_attrs = {}
+                    if span > 1:
+                        cell_attrs["span"] = str(span)
+                    if vmerge:
+                        cell_attrs["vmerge"] = vmerge
+                    runs = []
+                    if vmerge != "continue":
+                        p_els = tc.findall(qn("w:p"))
+                        for j, p_el in enumerate(p_els):
+                            if j:
+                                if runs and set(runs[-1].keys()) == {"t"}:
+                                    runs[-1]["t"] += "\n"
+                                else:
+                                    runs.append({"t": "\n"})
+                            parts = _paragraph(
+                                Paragraph(p_el, el),
+                                warnings,
+                                numbers,
+                                rev_mode=rev_mode,
+                                rev_log=rev_log,
+                            )
+                            if j == 0 and parts:
+                                for k in ("align", "line", "shading", *FLOW):
+                                    if k in parts[0]:
+                                        cell_attrs[k] = parts[0][k]
+                            for part in parts:
+                                for r in part["runs"]:
+                                    if (
+                                        runs
+                                        and "img" not in r
+                                        and "math" not in r
+                                        and "cite" not in r
+                                        and "img" not in runs[-1]
+                                        and "math" not in runs[-1]
+                                        and "cite" not in runs[-1]
+                                        and {
+                                            k: v
+                                            for k, v in runs[-1].items()
+                                            if k != "t"
+                                        }
+                                        == {k: v for k, v in r.items() if k != "t"}
+                                    ):
+                                        runs[-1]["t"] += r["t"]
+                                    else:
+                                        runs.append(r)
+                    row_blocks.append(
+                        (
+                            offset,
+                            span,
+                            {**cell_attrs, "cell": f"{i}/{len(tcs)}", "runs": runs},
+                        )
+                    )
+                    offset += span
+                table_rows.append(row_blocks)
+            # Clean up any lone vmerge="restart" that has no matching continue below,
+            # or orphan continue without an active origin above.
+            for r_idx, row_blocks in enumerate(table_rows):
+                next_map = (
+                    {(off, sp): b for off, sp, b in table_rows[r_idx + 1]}
+                    if r_idx + 1 < len(table_rows)
+                    else {}
+                )
+                prev_map = (
+                    {(off, sp): b for off, sp, b in table_rows[r_idx - 1]}
+                    if r_idx > 0
+                    else {}
+                )
+                for off, sp, b in row_blocks:
+                    vm = b.get("vmerge")
+                    if vm == "restart":
+                        below = next_map.get((off, sp))
+                        if not below or below.get("vmerge") != "continue":
+                            b.pop("vmerge", None)
+                    elif vm == "continue":
+                        above = prev_map.get((off, sp))
+                        if not above or above.get("vmerge") not in (
+                            "restart",
+                            "continue",
+                        ):
+                            b.pop("vmerge", None)
+                for _, _, b in row_blocks:
+                    blocks.append(b)
+        else:
+            blocks.extend(
+                _paragraph(el, warnings, numbers, rev_mode=rev_mode, rev_log=rev_log)
+            )
+        require(len(blocks) <= 3000)
+    if not blocks:
+        blocks = [{"runs": []}]
+    if rev_log:
+        authors = "、".join(dict.fromkeys(item["author"] for item in rev_log))[:80]
+        warnings.add(
+            f"检测到 {len(rev_log)} 处外部修订（来自 {authors}），导入后将作为待处理建议保留，外部作者仅作来源记录"
+        )
+        if revisions_out is not None:
+            revisions_out.extend(rev_log)
+    return validate({"page": page, "blocks": blocks}), sorted(warnings)
+
+
+def read_docx_with_revisions(data):
+    """Return (base_model, warnings, revised_model_or_none, revisions_list)."""
+    revs = []
+    base_model, warnings = read_docx(data, revisions_out=revs, rev_mode="base")
+    if not revs:
+        return base_model, warnings, None, []
+    revised_model, _ = read_docx(data, rev_mode="revised")
+    return base_model, warnings, revised_model, revs
+
+
+def _run(p, r):
+    if "math" in r:
+        p._p.append(write_math(r["math"]))
+        return
+    if "cite" in r:
+        author, _, year, _ = json.loads(r["cite"])
+        p.add_run(f"（{author}，{year}）")
+        return
+    if "link" in r and "img" not in r:
+        rid = p.part.relate_to(r["link"], RT.HYPERLINK, is_external=True)
+        hl = OxmlElement("w:hyperlink")
+        hl.set(qn("r:id"), rid)
+        run = p.add_run()
+        run.text = r["t"]
+        for k in ("bold", "italic", "underline", "strike"):
+            if k in r:
+                setattr(run.font, k, r[k] == "1")
+        if "underline" not in r:
+            run.font.underline = True
+        if "color" in r:
+            run.font.color.rgb = RGBColor.from_string(r["color"][1:])
+        else:
+            run.font.color.rgb = RGBColor.from_string("1155CC")
+        if "font" in r:
+            run.font.name = r["font"]
+            run._r.rPr.rFonts.set(qn("w:eastAsia"), r["font"])
+        if "size" in r:
+            run.font.size = Pt(float(r["size"]))
+        p._p.remove(run._r)
+        hl.append(run._r)
+        p._p.append(hl)
+        return
+    run = p.add_run()
+    if "img" in r:
+        add_kw = {"width": Pt(int(r.get("width", 300)) * 0.75)}
+        if r.get("height") and r.get("lock") == "0":
+            add_kw["height"] = Pt(int(r["height"]) * 0.75)
+        pic = run.add_picture(
+            io.BytesIO(base64.b64decode(r["img"].split(",")[1])),
+            **add_kw,
+        )
+        inline = pic._inline
+        if r.get("alt"):
+            inline.docPr.set("descr", r["alt"])
+        if r.get("rot") and int(r["rot"]):
+            xfrm = inline.xpath(".//pic:spPr/a:xfrm")
+            if xfrm:
+                xfrm[0].set("rot", str((int(r["rot"]) % 360) * 60000))
+        if r.get("crop"):
+            ct, cr, cb, cl = map(int, r["crop"].split(","))
+            if any((ct, cr, cb, cl)):
+                blip_fill = inline.xpath(".//pic:blipFill")
+                if blip_fill:
+                    sr = OxmlElement("a:srcRect")
+                    if ct:
+                        sr.set("t", str(ct * 1000))
+                    if cr:
+                        sr.set("r", str(cr * 1000))
+                    if cb:
+                        sr.set("b", str(cb * 1000))
+                    if cl:
+                        sr.set("l", str(cl * 1000))
+                    blip_fill[0].insert(1, sr)
+        if r.get("imgBorder"):
+            bcol, bw = r["imgBorder"].split(":")
+            sp_pr = inline.xpath(".//pic:spPr")
+            if sp_pr:
+                ln = OxmlElement("a:ln")
+                ln.set("w", str(int(bw) * 12700))
+                sf = OxmlElement("a:solidFill")
+                clr = OxmlElement("a:srgbClr")
+                clr.set("val", bcol[1:].upper())
+                sf.append(clr)
+                ln.append(sf)
+                sp_pr[0].append(ln)
+        if r.get("wrap"):
+            side = r["wrap"]
+            behind = side == "behind"
+            overlay = side in ("behind", "front")
+            anchor = OxmlElement("wp:anchor")
+            for key, val in {
+                "distT": 0,
+                "distB": 0,
+                "distL": 0 if overlay else 91440,
+                "distR": 0 if overlay else 91440,
+                "simplePos": 0,
+                "relativeHeight": 251658240,
+                "behindDoc": 1 if behind else 0,
+                "locked": 0,
+                "layoutInCell": 1,
+                "allowOverlap": 1 if overlay else 0,
+            }.items():
+                anchor.set(key, str(val))
+            simple = OxmlElement("wp:simplePos")
+            simple.set("x", "0")
+            simple.set("y", "0")
+            anchor.append(simple)
+            px_val = int(r.get("px", "0"))
+            py_val = int(r.get("py", "0"))
+            pos_h = OxmlElement("wp:positionH")
+            pos_h.set("relativeFrom", "column")
+            if px_val:
+                h_val = OxmlElement("wp:posOffset")
+                h_val.text = str(px_val * 9525)
+            else:
+                h_val = OxmlElement("wp:align")
+                h_val.text = r.get("imgAlign") or (
+                    "center" if side == "block" else ("left" if overlay else side)
+                )
+            pos_h.append(h_val)
+            anchor.append(pos_h)
+            pos_v = OxmlElement("wp:positionV")
+            pos_v.set("relativeFrom", "paragraph")
+            v_val = OxmlElement("wp:posOffset")
+            v_val.text = str(py_val * 9525)
+            pos_v.append(v_val)
+            anchor.append(pos_v)
+            anchor.append(inline.extent)
+            if overlay:
+                wrap = OxmlElement("wp:wrapNone")
+            elif side == "block":
+                wrap = OxmlElement("wp:wrapTopAndBottom")
+            else:
+                wrap = OxmlElement("wp:wrapSquare")
+                wrap.set("wrapText", "bothSides")
+            anchor.append(wrap)
+            anchor.extend(list(inline))
+            inline.getparent().replace(inline, anchor)
+        return
+    run.text = r["t"]
+    for k in ("bold", "italic", "underline", "strike"):
+        if k in r:
+            setattr(run.font, k, r[k] == "1")
+    if "font" in r:
+        run.font.name = r["font"]
+        run._r.rPr.rFonts.set(qn("w:eastAsia"), r["font"])
+    if "size" in r:
+        run.font.size = Pt(float(r["size"]))
+    if "script" in r:
+        if r["script"] == "sup":
+            run.font.superscript = True
+        else:
+            run.font.subscript = True
+    if "color" in r:
+        run.font.color.rgb = RGBColor.from_string(r["color"][1:])
+    if "fill" in r:
+        shd = OxmlElement("w:shd")
+        shd.set(qn("w:val"), "clear")
+        shd.set(qn("w:color"), "auto")
+        shd.set(qn("w:fill"), r["fill"][1:])
+        run._r.get_or_add_rPr().append(shd)
+
+
+def _numbering(doc, style):
+    root = doc.part.numbering_part.element
+    aid = (
+        max(
+            int(n.get(qn("w:abstractNumId"))) for n in root.findall(qn("w:abstractNum"))
+        )
+        + 1
+    )
+    definition = OxmlElement("w:abstractNum")
+    definition.set(qn("w:abstractNumId"), str(aid))
+    level = etree.SubElement(definition, qn("w:lvl"))
+    level.set(qn("w:ilvl"), "0")
+    for tag, val in (
+        ("start", "1"),
+        ("numFmt", NUM_FORMAT.get(style, "bullet")),
+        ("lvlText", BULLETS.get(style, "%1、" if style == "cjk" else "%1.")),
+    ):
+        etree.SubElement(level, qn("w:" + tag)).set(qn("w:val"), val)
+    indent = etree.SubElement(etree.SubElement(level, qn("w:pPr")), qn("w:ind"))
+    indent.set(qn("w:left"), "420")
+    indent.set(qn("w:hanging"), "360")
+    root.insert(root.index(root.find(qn("w:num"))), definition)
+    return root.add_num(aid).numId
+
+
+def _watermark(section, text):
+    pict = OxmlElement("w:pict")
+    section.header.paragraphs[0].add_run()._r.append(pict)
+    shape = etree.SubElement(pict, VML + "shape", nsmap={"v": VML[1:-1]})
+    shape.set("id", "PowerPlusWaterMarkObject1")
+    shape.set("type", "#_x0000_t136")
+    shape.set(
+        "style",
+        "position:absolute;width:360pt;height:80pt;rotation:330;z-index:-251654144;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin",
+    )
+    shape.set("fillcolor", "#c8d1dc")
+    shape.set("stroked", "f")
+    etree.SubElement(
+        shape,
+        VML + "textpath",
+        on="t",
+        string=text,
+        style='font-family:"等线";font-size:1pt',
+    )
+
+
+def _write(p, block, num_id=None, block_revs=None, rev_counter=None):
+    style = block.get("style", "")
+    if style.startswith("h"):
+        p.style = "Heading " + style[1:]
+    elif style == "compact":
+        p.style = "No Spacing"
+    elif style == "quote":
+        p.style = "Quote"
+    if num_id is not None:
+        numbering = p._p.get_or_add_pPr().get_or_add_numPr()
+        numbering.get_or_add_ilvl().val = 0
+        numbering.get_or_add_numId().val = num_id
+    elif block.get("list"):
+        p.style = "List Bullet" if block["list"] == "bullet" else "List Number"
+    if "align" in block:
+        p.alignment = ALIGN[block["align"]]
+    pf = p.paragraph_format
+    for key, attr in FLOW.items():
+        if key in block:
+            setattr(pf, attr, block[key] == "1")
+    if block.get("break"):
+        pf.page_break_before = True
+    if "line" in block:
+        pf.line_spacing = float(block["line"])
+    for k, key in SPACING.items():
+        if k in block:
+            setattr(pf, key, Pt(int(block[k]) * 0.75))
+    if "shading" in block:
+        shd = OxmlElement("w:shd")
+        shd.set(qn("w:val"), "clear")
+        shd.set(qn("w:color"), "auto")
+        shd.set(qn("w:fill"), block["shading"][1:])
+        p._p.get_or_add_pPr().append(shd)
+    if "border" in block:
+        pbdr = OxmlElement("w:pBdr")
+        kind = block["border"]
+        sides = ("top", "left", "bottom", "right") if kind == "box" else (kind,)
+        for side in sides:
+            el = OxmlElement("w:" + side)
+            el.set(qn("w:val"), "single")
+            el.set(qn("w:sz"), "18" if kind == "left" else "6")
+            el.set(qn("w:space"), "8" if kind == "left" else "4")
+            el.set(qn("w:color"), "446995" if kind == "left" else "888888")
+            pbdr.append(el)
+        p._p.get_or_add_pPr().append(pbdr)
+    if not block_revs:
+        for r in block["runs"]:
+            _run(p, r)
+        return
+    # Emit runs with native OOXML w:del / w:ins at local character offsets.
+    from datetime import UTC, datetime
+
+    text_full = "".join(r["t"] for r in block["runs"])
+    has_special = any(
+        "img" in r or "math" in r or "cite" in r or "link" in r for r in block["runs"]
+    )
+    if has_special or len(block_revs) != 1:
+        for r in block["runs"]:
+            _run(p, r)
+        return
+    rev = block_revs[0]
+    local_start = max(0, min(len(text_full), rev["local_start"]))
+    removed = rev["removed"]
+    inserted = rev["inserted"]
+    local_end = min(len(text_full), local_start + len(removed))
+    author = rev.get("author", "审阅者")[:80]
+    stamp = rev.get("stamp", 0)
+    iso_date = (
+        datetime.fromtimestamp(stamp, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if stamp
+        else "2026-01-01T00:00:00Z"
+    )
+    prefix = text_full[:local_start]
+    mid = text_full[local_start:local_end]
+    suffix = text_full[local_end:]
+    if prefix:
+        p.add_run(prefix)
+    if mid:
+        rev_counter[0] += 1
+        del_el = OxmlElement("w:del")
+        del_el.set(qn("w:id"), str(rev_counter[0]))
+        del_el.set(qn("w:author"), author)
+        del_el.set(qn("w:date"), iso_date)
+        r_el = OxmlElement("w:r")
+        dt = OxmlElement("w:delText")
+        dt.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        dt.text = mid
+        r_el.append(dt)
+        del_el.append(r_el)
+        p._p.append(del_el)
+    if inserted:
+        rev_counter[0] += 1
+        ins_el = OxmlElement("w:ins")
+        ins_el.set(qn("w:id"), str(rev_counter[0]))
+        ins_el.set(qn("w:author"), author)
+        ins_el.set(qn("w:date"), iso_date)
+        r_el = OxmlElement("w:r")
+        t_el = OxmlElement("w:t")
+        t_el.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        t_el.text = inserted
+        r_el.append(t_el)
+        ins_el.append(r_el)
+        p._p.append(ins_el)
+    if suffix:
+        p.add_run(suffix)
+
+
+def write_docx(model, revisions=None):
+    validate(model)
+    doc = Document()
+    section = doc.sections[0]
+    page = model["page"]
+    if page["w"] > page["h"]:
+        section.orientation = WD_ORIENT.LANDSCAPE
+    for k, key in MARGINS.items():
+        setattr(section, key, Pt(page[k] * 0.75))
+    if page.get("cols") in ("2", "3"):
+        cols_el = section._sectPr.find(qn("w:cols"))
+        if cols_el is None:
+            cols_el = OxmlElement("w:cols")
+            section._sectPr.append(cols_el)
+        cols_el.set(qn("w:num"), page["cols"])
+        cols_el.set(qn("w:space"), "425")
+    if page.get("bg"):
+        background = OxmlElement("w:background")
+        background.set(qn("w:color"), page["bg"][1:])
+        doc._element.insert(0, background)
+        doc.settings.element.insert(0, OxmlElement("w:displayBackgroundShape"))
+    if page.get("header"):
+        section.header.is_linked_to_previous = False
+        section.header.paragraphs[0].text = page["header"]
+    if page.get("watermark"):
+        _watermark(section, page["watermark"])
+    if page.get("footer"):
+        section.footer.paragraphs[0].text = page["footer"]
+    if page.get("pageFormat") or page.get("pageStart"):
+        pgnum = OxmlElement("w:pgNumType")
+        if page.get("pageFormat"):
+            pgnum.set(qn("w:fmt"), page["pageFormat"])
+        if page.get("pageStart"):
+            pgnum.set(qn("w:start"), page["pageStart"])
+        section._sectPr.insert_element_before(
+            pgnum, "w:cols", "w:docGrid", "w:sectPrChange"
+        )
+    if page.get("pageNum"):
+        edge, side = page["pageNum"].split("-")
+        story = section.header if edge == "top" else section.footer
+        fp = story.paragraphs[0]
+        if fp.text:
+            fp = story.add_paragraph()
+        fp.alignment = {
+            "left": Align.LEFT,
+            "right": Align.RIGHT,
+            "center": Align.CENTER,
+        }[side]
+        for code in ["PAGE", "NUMPAGES"] if page.get("pageTotal") else ["PAGE"]:
+            if code == "NUMPAGES":
+                fp.add_run(" / ")
+            fld = OxmlElement("w:fldSimple")
+            fld.set(qn("w:instr"), code)
+            fp._p.append(fld)
+    normal = doc.styles["Normal"]
+    normal.font.name = "等线"
+    normal.element.rPr.rFonts.set(qn("w:eastAsia"), "等线")
+    normal.font.size = Pt(10.5)
+    normal.paragraph_format.line_spacing = 1.5
+    normal.paragraph_format.space_after = Pt(0)
+    for i, size in enumerate((22, 18, 16, 14, 12, 11), 1):
+        style = doc.styles[f"Heading {i}"]
+        style.font.size = Pt(size)
+        style.font.color.rgb = RGBColor.from_string("2873BF")
+        style.paragraph_format.space_before = Pt(9)
+        style.paragraph_format.space_after = Pt(6)
+    block_rev_map: dict[int, list] = {}
+    if revisions:
+        # Map flat text offsets of pending suggestions onto individual blocks.
+        spans = []
+        cursor = 0
+        for idx, blk in enumerate(model["blocks"]):
+            txt = "".join(r["t"] for r in blk["runs"])
+            spans.append((idx, cursor, cursor + len(txt)))
+            cursor += len(txt) + 1
+        for rv in revisions:
+            ch = rv.get("change")
+            if not ch:
+                continue
+            st = ch.get("start", 0)
+            rem = ch.get("removed", "")
+            ins = ch.get("inserted", "")
+            if "\n" in rem or "\n" in ins or (not rem and not ins):
+                continue
+            for idx, b_start, b_end in spans:
+                if b_start <= st and st + len(rem) <= b_end:
+                    block_rev_map.setdefault(idx, []).append(
+                        {
+                            "local_start": st - b_start,
+                            "removed": rem,
+                            "inserted": ins,
+                            "author": rv.get("name")
+                            or rv.get("authorName")
+                            or "审阅者",
+                            "stamp": rv.get("stamp", 0),
+                        }
+                    )
+                    break
+    rev_counter = [0]
+    table = None
+    tr_el = None
+    col_dxa = 2400
+    variant = num_id = None
+    for index, block in enumerate(model["blocks"]):
+        if "cell" in block:
+            col, total = map(int, block["cell"].split("/"))
+            if col == 1:
+                width = sum(
+                    int(b.get("span", 1))
+                    for b in model["blocks"][index : index + total]
+                )
+                if table is None or len(table.columns) != width:
+                    table = doc.add_table(rows=0, cols=width)
+                    table.style = "Table Grid"
+                    usable_dxa = max(
+                        2400, round((page["w"] - page["left"] - page["right"]) * 15)
+                    )
+                    col_dxa = max(600, usable_dxa // width)
+                tr_el = OxmlElement("w:tr")
+                table._tbl.append(tr_el)
+            span = int(block.get("span", 1))
+            tc = OxmlElement("w:tc")
+            tc_pr = OxmlElement("w:tcPr")
+            tc_w = OxmlElement("w:tcW")
+            tc_w.set(qn("w:w"), str(col_dxa * span))
+            tc_w.set(qn("w:type"), "dxa")
+            tc_pr.append(tc_w)
+            if span > 1:
+                gs = OxmlElement("w:gridSpan")
+                gs.set(qn("w:val"), str(span))
+                tc_pr.append(gs)
+            if block.get("vmerge"):
+                vm = OxmlElement("w:vMerge")
+                if block["vmerge"] == "restart":
+                    vm.set(qn("w:val"), "restart")
+                tc_pr.append(vm)
+            tc.append(tc_pr)
+            p_el = OxmlElement("w:p")
+            tc.append(p_el)
+            tr_el.append(tc)
+            p = Paragraph(p_el, table)
+        else:
+            table = None
+            tr_el = None
+            p = doc.add_paragraph()
+        next_style = block.get("listStyle") if block.get("list") else None
+        if next_style != variant:
+            variant = next_style
+            num_id = _numbering(doc, variant) if variant else None
+        _write(p, block, num_id, block_rev_map.get(index), rev_counter)
+    output = io.BytesIO()
+    doc.save(output)
+    return output.getvalue()

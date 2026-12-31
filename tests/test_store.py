@@ -1,3 +1,4 @@
+import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
@@ -143,3 +144,221 @@ def test_ws(tmp_path):
             if r["type"] == "ack":
                 break
         assert r["seq"] == 1
+
+
+def test_xlsx_and_pptx_extended_styles(tmp_path):
+    s = Store(tmp_path / "ext.db")
+    s.create("demo", "xlsx", actors["owner"], "xlsx")
+    s.create("demo", "pptx", actors["owner"], "pptx")
+
+    def auth(db, t):
+        return actors["owner"]
+
+    for target, val in [
+        ("A1@valign", "top"),
+        ("A1@wrap", "1"),
+        ("A1@border", "1"),
+        ("A1@numfmt", "currency"),
+        ("A1@span", "2x2"),
+    ]:
+        s.apply(
+            "xlsx",
+            auth,
+            Command(op=uuid.uuid4().hex, kind="set", target=target, value=val),
+        )
+    with pytest.raises(Problem):
+        s.apply(
+            "xlsx",
+            auth,
+            Command(op=uuid.uuid4().hex, kind="set", target="A1@numfmt", value="bogus"),
+        )
+    with pytest.raises(Problem):
+        s.apply(
+            "xlsx",
+            auth,
+            Command(op=uuid.uuid4().hex, kind="set", target="A1@span", value="0x2"),
+        )
+
+    shape_json = '[{"id":"s1","kind":"rect","x":120,"y":120,"w":150,"h":90,"fill":"#446995","text":"框"}]'
+    for target, val in [
+        ("theme", "blue"),
+        ("layout:1", "two"),
+        ("extra:1", "右栏正文"),
+        ("transition:1", "fade"),
+        ("anim:1", "riseUp"),
+        ("shapes:1", shape_json),
+    ]:
+        s.apply(
+            "pptx",
+            auth,
+            Command(op=uuid.uuid4().hex, kind="set", target=target, value=val),
+        )
+    with pytest.raises(Problem):
+        s.apply(
+            "pptx",
+            auth,
+            Command(
+                op=uuid.uuid4().hex, kind="set", target="layout:1", value="invalid"
+            ),
+        )
+    with pytest.raises(Problem):
+        s.apply(
+            "pptx",
+            auth,
+            Command(op=uuid.uuid4().hex, kind="set", target="theme", value="neon"),
+        )
+    with pytest.raises(Problem):
+        s.apply(
+            "pptx",
+            auth,
+            Command(
+                op=uuid.uuid4().hex,
+                kind="set",
+                target="shapes:1",
+                value='[{"id":"x","kind":"script","x":0,"y":0,"w":10,"h":10,"fill":"#000000","text":""}]',
+            ),
+        )
+    assert s.verify("xlsx") == 5
+    assert s.verify("pptx") == 6
+
+    # Atomic batch transaction + 1-step undo/redo + multi-sheet & slideOrder validation.
+    b_seq = s.apply(
+        "xlsx",
+        auth,
+        Command(
+            op=uuid.uuid4().hex,
+            kind="batch",
+            base=5,
+            value="批量填充",
+            ops=[
+                {
+                    "target": "sheets",
+                    "value": '[{"id":"s1","name":"Sheet1"},{"id":"s2","name":"明细"}]',
+                },
+                {"target": "s2!A1", "value": "100"},
+                {"target": "colW:A", "value": "120"},
+            ],
+        ),
+    )
+    assert b_seq == 6
+    assert s.read("xlsx", auth)["state"]["values"]["s2!A1"] == "100"
+    u_seq = s.apply("xlsx", auth, Command(op=uuid.uuid4().hex, kind="undo", ref=b_seq))
+    assert s.read("xlsx", auth)["state"]["values"]["s2!A1"] == ""
+    s.apply("xlsx", auth, Command(op=uuid.uuid4().hex, kind="redo", ref=u_seq))
+    assert s.read("xlsx", auth)["state"]["values"]["s2!A1"] == "100"
+    assert s.verify("xlsx") == 8
+
+    s.apply(
+        "pptx",
+        auth,
+        Command(op=uuid.uuid4().hex, kind="set", target="slides", value="2", base=0),
+    )
+    s.apply(
+        "pptx",
+        auth,
+        Command(
+            op=uuid.uuid4().hex, kind="set", target="slideOrder", value="[2,1]", base=0
+        ),
+    )
+    s.apply(
+        "pptx",
+        auth,
+        Command(op=uuid.uuid4().hex, kind="set", target="hidden:1", value="1", base=0),
+    )
+    s.apply(
+        "pptx",
+        auth,
+        Command(op=uuid.uuid4().hex, kind="set", target="bg:1", value="grad1", base=0),
+    )
+    s.apply(
+        "pptx",
+        auth,
+        Command(
+            op=uuid.uuid4().hex,
+            kind="set",
+            target="footer",
+            value='{"text":"机密","showNum":true,"hideTitle":false}',
+            base=0,
+        ),
+    )
+    assert s.verify("pptx") == 11
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE office_events SET actor='another' WHERE seq=1",
+        "UPDATE office_docs SET state=json_set(state,'$.rev.body',99)",
+        "UPDATE office_versions SET body='{}'",
+    ],
+)
+def test_trace_index_and_snapshots(book, statement):
+    op(book, value="正文")
+    op(book, kind="version", base=1, value="第一版")
+    assert book.verify("docx") == 2
+    with book.db(True) as db:
+        db.execute(statement)
+    with pytest.raises(Problem):
+        book.verify("docx")
+
+
+def test_batch_undo_checks_every_revision(tmp_path):
+    store = Store(tmp_path / "batch.db")
+    store.create("demo", "xlsx", actors["owner"], "xlsx")
+
+    def apply(role, **opts):
+        return store.apply(
+            "xlsx", lambda *_: actors[role], Command(op=uuid.uuid4().hex, **opts)
+        )
+
+    seq = apply(
+        "owner",
+        kind="batch",
+        ops=[{"target": "A1", "value": "a"}, {"target": "B1", "value": "b"}],
+    )
+    other = apply("edit", kind="set", target="B1", value="c", base=seq)
+    apply("edit", kind="set", target="B1", value="b", base=other)
+    with pytest.raises(Problem):
+        apply("owner", kind="undo", ref=seq)
+    assert store.verify("xlsx") == 3
+
+
+def test_excel_cf_and_ppt_shape_rot_validation(tmp_path):
+    store = Store(tmp_path / "extra.db")
+    store.create("demo", "xlsx", actors["owner"], "xlsx")
+    store.create("demo", "pptx", actors["owner"], "pptx")
+
+    def apply(doc, **opts):
+        return store.apply(
+            doc, lambda *_: actors["owner"], Command(op=uuid.uuid4().hex, **opts)
+        )
+
+    cf_valid = json.dumps(
+        [{"id": "r1", "sheet": "s1", "col": "A", "kind": "gt", "threshold": 10, "color": "#ffe082"}]
+    )
+    apply("xlsx", kind="set", target="cf", value=cf_valid)
+    assert store.read("xlsx", lambda *_: actors["owner"])["state"]["values"]["cf"] == cf_valid
+
+    with pytest.raises(Problem):
+        apply(
+            "xlsx",
+            kind="set",
+            target="cf",
+            value=json.dumps([{"id": "r2", "sheet": "s1", "col": "A", "kind": "bad", "threshold": 1, "color": "#ffffff"}]),
+        )
+
+    shape_valid = json.dumps(
+        [{"id": "s1", "kind": "rect", "x": 10, "y": 10, "w": 120, "h": 60, "fill": "#446995", "text": "Hi", "rot": 90}]
+    )
+    apply("pptx", kind="set", target="shapes:1", value=shape_valid)
+    assert store.read("pptx", lambda *_: actors["owner"])["state"]["values"]["shapes:1"] == shape_valid
+
+    with pytest.raises(Problem):
+        apply(
+            "pptx",
+            kind="set",
+            target="shapes:1",
+            value=json.dumps(
+                [{"id": "s2", "kind": "rect", "x": 10, "y": 10, "w": 120, "h": 60, "fill": "#446995", "text": "", "rot": 999}]
+            ),
+        )
