@@ -22,6 +22,7 @@ names = [
     "office/web.py",
     "office/cloud.py",
     "office/cloud_files.py",
+    "tests/test_cloud_preview.py",
     "src/CloudDraft.vue",
     "src/AccountAssistant.vue",
     "src/documentAgent.ts",

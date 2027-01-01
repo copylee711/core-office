@@ -64,6 +64,7 @@ class Actor:
     name: str
     role: str
     since: float = 0
+    avatar: str = ""
 
 
 class Command(BaseModel):

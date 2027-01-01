@@ -78,6 +78,17 @@ def test_drive(people, fmt):  # noqa: F811
     app, settings, (owner, oh), (member, _mh), (viewer, vh) = people
     settings.core_office = True
     install_homepage(app)
+    from io import BytesIO
+
+    from PIL import Image
+
+    png = BytesIO()
+    Image.new("RGB", (32, 32), "red").save(png, "PNG")
+    avatar = owner.post(
+        "/api/account/avatar",
+        content=png.getvalue(),
+        headers={**oh, "Content-Type": "image/png"},
+    ).json()["avatar"]
     vals = {
         "body": "示例",
         "A1": "示例",
@@ -97,6 +108,7 @@ def test_drive(people, fmt):  # noqa: F811
     with connect(owner, endpoint) as ws:
         initial = ws.receive_json()
         assert initial["actor"]["role"] == "owner"
+        assert initial["members"][0]["avatar"] == avatar and avatar
         field = {"docx": "body", "xlsx": "A1", "pptx": "title:1"}[fmt]
         assert initial["state"]["values"][field] == "示例"
         ws.send_json(
@@ -147,3 +159,29 @@ def test_drive(people, fmt):  # noqa: F811
     )
     assert owner.post(api, headers=oh, json={"action": "discard"}).status_code == 200
     assert owner.post(api, headers=oh, json={"action": "info"}).status_code == 404
+
+
+def test_large_drive_preview(people):  # noqa: F811
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from test_drive import put_file
+
+    app, settings, (owner, oh), *_ = people
+    settings.core_office = True
+    install_homepage(app)
+    book = Workbook()
+    book.active["AA5123"] = "最后一行"
+    hidden = book.create_sheet("hidden")
+    hidden.sheet_state = "hidden"
+    hidden["A1"] = "隐藏"
+    stream = BytesIO()
+    book.save(stream)
+    data = stream.getvalue()
+    put_file(owner, oh, "/large.xlsx", data, part=len(data))
+    response = owner.post("/api/drive/office", json={"path": "/large.xlsx"}, headers=oh)
+    assert response.json() == {
+        "preview": [
+            {"name": "Sheet", "width": 27, "rows": [[5123, {"27": "最后一行"}]]}
+        ]
+    }

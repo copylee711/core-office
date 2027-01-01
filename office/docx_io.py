@@ -57,7 +57,7 @@ SPACING = {
 
 
 def _check(data, warnings):
-    require(0 < len(data) <= 6_000_000)
+    require(0 < len(data) <= 16_000_000)
     with ZipFile(io.BytesIO(data)) as package:
         files = package.infolist()
         require(len(files) < 1500 and sum(i.file_size for i in files) < 32_000_000)

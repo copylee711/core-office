@@ -67,6 +67,7 @@ def mount(app, store, identity, allow_origin):
                 {
                     "id": p.actor.id,
                     "name": p.actor.name,
+                    "avatar": p.actor.avatar,
                     "target": p.target,
                     "cursor": p.cursor,
                     "role": p.actor.role,
@@ -449,7 +450,7 @@ def install_homepage(app):
             if team.startswith(PREFIX):
                 return authorize_drive(db, team, token, authorize)
             row = db.execute(
-                """SELECT u.id,u.name,t.user_id,m.role,m.created_at
+                """SELECT u.id,u.name,t.user_id,m.role,m.created_at,u.avatar
               FROM user_session s JOIN user u ON u.id=s.user_id
               JOIN team t ON t.id=? JOIN user owner ON owner.id=t.user_id
               LEFT JOIN team_member m ON m.team_id=t.id AND m.user_id=u.id
@@ -465,6 +466,7 @@ def install_homepage(app):
                 row[1],
                 "owner" if row[0] == row[2] else row[3],
                 0 if row[0] == row[2] else row[4],
+                row[5] or "",
             )
 
         return authorize

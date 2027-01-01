@@ -8,7 +8,63 @@ from zipfile import ZipFile
 from . import docx_io, word
 from .store import dump, validate
 
-LIMIT = 6_000_000
+LIMIT = 16_000_000
+
+
+class ReadOnlyPreview(Exception):
+    """A complete text view for files outside the editable grid."""
+
+    def __init__(self, sheets):
+        self.sheets = sheets
+
+
+class PreviewLimit(ValueError):
+    pass
+
+
+def read_sheets(book):
+    if len(book.worksheets) > 64:
+        raise PreviewLimit("预览最多支持 64 张工作表")
+    sheets = []
+    count = size = 0
+    editable = len(book.worksheets) <= 12
+    for sheet in book.worksheets:
+        if sheet.sheet_state != "visible":
+            editable = False
+            continue
+        rows = []
+        width = 0
+        # Ignore stale dimensions and formatting on otherwise empty cells.
+        sheet.reset_dimensions()
+        for scanned, row in enumerate(sheet.iter_rows(), 1):
+            if scanned > 1_048_576:
+                raise PreviewLimit("工作表行范围过大")
+            cells = {}
+            for cell in row:
+                if cell.value is None:
+                    continue
+                value = str(cell.value)
+                count += 1
+                size += len(value.encode())
+                if count > 250_000 or size > 8_000_000:
+                    raise PreviewLimit("预览最多支持 25 万个非空单元格和 8 MB 文本")
+                if cell.row > 100_000 or cell.column > 256:
+                    raise PreviewLimit("预览范围为前 10 万行、256 列")
+                if cell.row > 100 or cell.column > 26 or len(value) > 3999:
+                    editable = False
+                if cell.data_type != "f" and value.startswith("="):
+                    value = "'" + value
+                cells[cell.column] = value
+                number = cell.row
+                width = max(width, cell.column)
+            if cells:
+                rows.append([number, cells])
+        sheets.append({"name": sheet.title, "width": width, "rows": rows})
+    if not sheets:
+        raise PreviewLimit("没有可见的工作表")
+    if not editable or size > 450_000:
+        raise ReadOnlyPreview(sheets)
+    return sheets
 
 
 def inspect_package(data, fmt):
@@ -59,25 +115,16 @@ def import_file(data, fmt):
 
         book = load_workbook(BytesIO(data), read_only=True, keep_links=False)
         try:
+            from openpyxl.utils import get_column_letter
+
             sheets = []
-            if len(book.worksheets) > 12:
-                raise ValueError
-            for i, sheet in enumerate(book.worksheets, 1):
-                if sheet.sheet_state != "visible":
-                    raise ValueError
-                if (sheet.max_row or 0) > 100 or (sheet.max_column or 0) > 26:
-                    raise ValueError
-                sheets.append({"id": f"s{i}", "name": sheet.title[:30]})
-                for row in sheet.iter_rows(max_row=100, max_col=26):
-                    for cell in row:
-                        if cell.value is None:
-                            continue
-                        val = str(cell.value)
-                        if len(val) > 4000:
-                            raise ValueError
-                        if cell.data_type != "f" and val.startswith("="):
-                            val = "'" + val
-                        values[("" if i == 1 else f"s{i}!") + cell.coordinate] = val
+            preview = read_sheets(book)
+            for i, sheet in enumerate(preview, 1):
+                sheets.append({"id": f"s{i}", "name": sheet["name"][:30]})
+                prefix = "" if i == 1 else f"s{i}!"
+                for number, cells in sheet["rows"]:
+                    for column, value in cells.items():
+                        values[f"{prefix}{get_column_letter(column)}{number}"] = value
             values["sheets"] = dump(sheets)
             warnings.append(
                 "仅导入单元格内容和常用公式，样式、合并、图表和复杂公式可能不一致。"
@@ -88,8 +135,8 @@ def import_file(data, fmt):
         from pptx import Presentation
 
         deck = Presentation(BytesIO(data))
-        if not 1 <= len(deck.slides) <= 100:
-            raise ValueError
+        if not 1 <= len(deck.slides) <= 500:
+            raise PreviewLimit("演示预览支持 1 至 500 页")
         values["slides"] = str(len(deck.slides))
         for i, slide in enumerate(deck.slides, 1):
             title = slide.shapes.title
@@ -111,6 +158,27 @@ def import_file(data, fmt):
         warnings.append(
             "演示按标题、文字、表格文本和备注打开，图片、动画和原版式不保留。"
         )
+        if (
+            len(deck.slides) > 100
+            or any(len(text) > 4000 for text in values.values())
+            or len(dump(values).encode()) > 550000
+        ):
+            rows = [
+                [
+                    i,
+                    {
+                        1: values[f"title:{i}"],
+                        2: values[f"subtitle:{i}"],
+                        3: values.get(f"notes:{i}", ""),
+                    },
+                ]
+                for i in range(1, len(deck.slides) + 1)
+            ]
+            if len(dump(rows).encode()) > 8_000_000:
+                raise PreviewLimit("演示预览最多支持 8 MB 文本")
+            raise ReadOnlyPreview([{"name": "幻灯片", "width": 3, "rows": rows}])
+    if fmt == "xlsx" and len(dump(values).encode()) > 550000:
+        raise ReadOnlyPreview(preview)
     if fmt != "docx":
         for key, val in values.items():
             if key != "slides":  # Already bounded by the number of imported slides.

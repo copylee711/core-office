@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 
 from fastapi import Depends, HTTPException, Request
 
-from .cloud_files import LIMIT, export_file, import_file
+from .cloud_files import LIMIT, PreviewLimit, ReadOnlyPreview, export_file, import_file
 from .store import Actor, Problem, check, digest, dump
 
 PREFIX = "drive:"
@@ -18,18 +18,18 @@ LIFETIME = 30 * 86400
 
 def authorize_drive(db, scope, token, team_auth):
     row = db.execute(
-        """SELECT u.id,u.name,d.team,d.readonly,d.created FROM user_session s
+        """SELECT u.id,u.name,d.team,d.readonly,d.created,u.avatar FROM user_session s
         JOIN user u ON u.id=s.user_id JOIN office_drive d ON d.owner=u.id
         WHERE d.scope=? AND s.token_hash=? AND s.expires_at>? AND NOT u.disabled""",
         (scope, digest(token), time.time()),
     ).fetchone()
     check(token and row, "无权限")
-    uid, name, team, ro, created = row
+    uid, name, team, ro, created, avatar = row
     if team:
         actor = team_auth(db, team)
         check(actor.since <= created, "成员身份已变更")
         ro = ro or actor.role == "view"
-    return Actor(uid, name, "view" if ro else "owner")
+    return Actor(uid, name, "view" if ro else "owner", avatar=avatar or "")
 
 
 def install_cloud(app, store, identity):
@@ -72,7 +72,9 @@ def install_cloud(app, store, identity):
         fmt = Path(name).suffix.lower()[1:]
         entry = drive.stat(path)
         if fmt not in ("docx", "xlsx", "pptx") or entry.is_dir or entry.size > LIMIT:
-            raise HTTPException(422, "可在线打开不超过 6 MB 的 DOCX、XLSX 和 PPTX 文件")
+            raise HTTPException(
+                422, "可在线打开不超过 16 MB 的 DOCX、XLSX 和 PPTX 文件"
+            )
         mount, _ = drive.resolve(path)
         ro = bool(mount.read_only or mount.backend.read_only)
         with drive.open_read(path) as src:
@@ -80,10 +82,14 @@ def install_cloud(app, store, identity):
         fingerprint = hashlib.sha256(data).hexdigest()
         try:
             values, warnings = import_file(data, fmt)
+        except ReadOnlyPreview as preview:
+            return {"preview": preview.sheets}
+        except PreviewLimit as exc:
+            raise HTTPException(422, f"{exc}，请下载原件查看。") from exc
         except Exception as exc:
             raise HTTPException(
                 422,
-                "无法安全打开此文件。请下载原件，表格限 12 张工作表、100 行、26 列，演示限 100 页。",
+                "无法解析此文件或文件包含不支持的内容，请下载原件查看。",
             ) from exc
         values["name"] = Path(name).stem[:100].strip() or "未命名"
         now = time.time()

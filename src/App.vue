@@ -329,6 +329,7 @@ watch(sheetList, (list) => {
 const sk = (bare: string) => sheetKey(activeSheet.value, bare)
 
 const remote = computed(() => members.value.filter((m) => m.id !== actor.value.id))
+const failedAvatars = ref(new Set<string>())
 const memberList = computed(() => [...new Map(members.value.map((m) => [m.id, m])).values()])
 const currentDraft = computed(() => Object.keys(drafts).find((k) => drafts[k].blocked))
 const scroll = ref<HTMLElement>(),
@@ -2934,11 +2935,15 @@ const rightRailButtons = computed(() =>
         </button>
         <button
           v-for="m in memberList.slice(0, 4)"
+          :key="m.id"
           class="avatar"
+          :aria-label="m.name"
           :title="m.name + ' · ' + (m.target || '在线')"
           @click="panel = '成员'"
         >
-          {{ m.name[0] }}
+          <img v-if="m.avatar && !failedAvatars.has(m.avatar)" :src="m.avatar" alt=""
+            @error="failedAvatars.add(m.avatar)" />
+          <template v-else>{{ m.name[0] }}</template>
         </button>
       </div>
     </div>

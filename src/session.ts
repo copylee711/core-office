@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 export type Person = {
   name: string
+  avatar?: string
   id: string
   role: string
   target?: string

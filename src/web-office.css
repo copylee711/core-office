@@ -111,7 +111,14 @@
     border: 0;
     background: transparent;
   }
+  .bar .people button.avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+  }
   .bar .people button.avatar {
+    padding: 0;
     background: color-mix(in srgb, var(--theme) 12%, var(--surface));
     color: inherit;
     border: 1px solid var(--edge);
