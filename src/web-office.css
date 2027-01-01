@@ -805,7 +805,26 @@
       display: none;
     }
     .docx .rail.right {
+      display: flex;
+      position: absolute;
+      right: 12px;
+      bottom: 42px;
+      z-index: 2;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      overflow: visible;
+    }
+    .docx .rail.right button:not(:last-child) {
       display: none;
+    }
+    .docx .rail.right button:last-child {
+      background: var(--surface);
+      color: #185abd;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      box-shadow: 0 2px 10px #16386130;
     }
     .docx .document .word-pages {
       padding: 10px 0;

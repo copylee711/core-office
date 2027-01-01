@@ -52,7 +52,11 @@ try {
       [sel, v],
     )
   }
-  if (process.argv.includes('--word-cases')) {
+  if (process.argv.includes('--agent-cases')) {
+    const { checkAgent } = await import('./agent_cases.mjs')
+    await checkAgent(open)
+    assert.deepEqual(errors, [])
+  } else if (process.argv.includes('--word-cases')) {
     const { checkWordCases } = await import('./word_cases.mjs')
     await checkWordCases(open, shot)
     assert.deepEqual(errors, [])
@@ -790,7 +794,11 @@ try {
   await x.getByRole('button', { name: '显示公式' }).click()
   await x.getByText('开始', { exact: true }).click()
   await x.getByTitle('选区图表', { exact: true }).click()
-  await x.locator('.mini-chart rect').first().waitFor()
+  await x.getByLabel('图表类型').selectOption('bar')
+  await x.getByLabel('数据范围').fill('A1:A3')
+  await x.getByRole('button', { name: '创建图表' }).click()
+  await x.locator('.et-chart-card[data-chart-type="bar"] svg rect').first().waitFor()
+  await x.getByText('已保存', { exact: true }).waitFor()
   // Excel multi-sheet tabs & cross-sheet formula + IFERROR/SUMIF.
   await x.getByTitle('新建工作表', { exact: true }).click()
   await x.locator('.sheet-tab', { hasText: 'Sheet2' }).waitFor()
@@ -863,7 +871,7 @@ try {
   await p.locator('.ctx-menu').getByRole('menuitem', { name: '插入矩形' }).click()
   await q.locator('.slide-shape').first().waitFor()
   await p.locator('.slide-shape').first().click({ button: 'right' })
-  await p.locator('.ctx-menu').getByRole('menuitem', { name: '对齐与旋转', exact: true }).hover()
+  await p.locator('.ctx-menu').getByRole('menuitem', { name: '对齐与分布', exact: true }).hover()
   await p.locator('.ctx-menu').getByRole('menuitem', { name: '旋转 90°' }).click()
   await q.waitForFunction(() => document.querySelector('.slide-shape')?.style.transform.includes('rotate(90deg)'))
   await p.getByText('视图', { exact: true }).click()

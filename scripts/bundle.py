@@ -75,6 +75,7 @@ names = [
     "scripts/advanced_edit_cases.mjs",
     "scripts/academic_cases.mjs",
     "scripts/review_refine_cases.mjs",
+    "scripts/agent_cases.mjs",
     "scripts/excel_cases.mjs",
     "scripts/ppt_cases.mjs",
     "scripts/office_tree.py",

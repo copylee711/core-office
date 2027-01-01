@@ -1,3 +1,4 @@
+import { parseMath, linearMath } from './equation'
 import { encodeModel, legacy, plain, type Block, type Styles, type WordModel } from './wordModel'
 import { expandRange } from './formula'
 
@@ -38,6 +39,11 @@ function content(b: Block) {
 function replace(b: Block, a: string, z: string) {
   check(a && !/[\r\n\ufffc]/.test(a + z))
   const source = content(b)
+  const occurrences = source.split(a).length - 1
+  check(
+    occurrences <= 1000 && source.length + occurrences * (z.length - a.length) <= 50000,
+    '替换量过大，请缩小范围',
+  )
   let at = source.lastIndexOf(a)
   while (at >= 0) {
     const end = at + a.length
@@ -67,7 +73,11 @@ export function inspect(fmt: string, v: Styles) {
         return JSON.stringify([
           i + 1,
           props,
-          content(b),
+          runs
+            .map((r) =>
+              r.math ? '【公式 ' + linearMath(r.math) + '】' : r.paper ? '【域 ' + r.paper + '】' : r.t,
+            )
+            .join(''),
           runs.filter((r) => r.img).map((r) => r.alt || '图片'),
         ])
       }),
@@ -85,12 +95,20 @@ export function inspect(fmt: string, v: Styles) {
 }
 
 export const tools: Styles = {
-  docx: '第0行页面，其余[段号,属性,文字,图片]，cell为单元格列序/本行格数。段号从1起且固定。replace {from,to,find,text}区间全部替换；format {from,to,paragraph:{style:h1..h6|quote,align:left|center|right|justify,list:number|bullet,shading,first,line,before,after,break,tblHeader},font:{bold,italic,underline,size,font,color,fill}}；picture {from,to,set:{width,height,wrap:left|right|block,alt,rot}}；page {set:{header,footer,watermark,pageNum:bottom-center,bg,cols}}；insert {after,lines:[单行文字],style}在段号后新增段落；table {after,rows:[[字符串]]}插入矩形表，after=0表示文首。from和to都是含端点的数字，to默认from，不要在表格行内插入。',
-  xlsx: 'write {values:{"A1":"内容","B2":"=SUM(B3:B6)"}}写数据或公式，非首张表使用s2!A1等实际前缀。format {range:"A1:C3",set:{bold,italic,align,wrap,border,color,fill,numfmt:percent|currency|fixed2}}。A1到Z100。',
-  pptx: 'slide {id:页ID,set:{title,subtitle,extra,notes,bg,layout:title|content|two|blank,transition:fade|slide|zoom,anim:fadeIn|riseUp}}；addSlide {set:同上}追加页；deck {set:{theme:blue|dark|light|warm|green,footer}}；order {ids:[按新顺序的所有页ID数字]}。',
+  docx: '第0行页面，其余[段号,属性,文字,图片]，cell为单元格列序/本行格数。段号从1起且固定。replace {from,to,find,text}区间全部替换；format {from,to,paragraph:{style:h1..h6|quote,align:left|center|right|justify,list:number|bullet,shading,first,line,before,after,break,tblHeader},font:{bold,italic,underline,size,font,color,fill}}；picture {from,to,set:{width,height,wrap:left|right|block,alt,rot}}；page {set:{header,footer,watermark,pageNum:bottom-center,bg,cols}}；insert {after,lines:[单行文字],style}在段号后新增段落；table {after,rows:[[字符串]]}插入矩形表，after=0表示文首。from和to都是含端点的数字，to默认from，不要在表格行内插入。toc {after}插入三级目录；equation {after,text}插入单行原生公式；note {from,text}给指定段尾加脚注；endnote {from,text}加尾注。',
+  xlsx: 'write {values:{"A1":"内容","B2":"=SUM(B3:B6)"}}写数据或公式，非首张表使用s2!A1等实际前缀。format {range:"A1:C3",set:{bold,italic,align,wrap,border,color,fill,numfmt:percent|currency|fixed2}}。A1到Z100。freeze {sheet:"s1",rows:1,cols:0}冻结行列；chart {sheet:"s1",type:bar|line|pie,title,range:"A1:B4"}插图表。',
+  pptx: 'slide {id:页ID,set:{title,subtitle,extra,notes,bg,layout:title|content|two|blank,transition:fade|slide|zoom,anim:fadeIn|riseUp}}；addSlide {set:同上}追加页；deck {set:{theme:blue|dark|light|warm|green,footer}}；master {set:{titleFont,bodyFont,titleColor,bodyColor,accentColor,defaultBg,logoText}}设置母版；order {ids:[按新顺序的所有页ID数字]}。',
 }
 
 const names: Styles = {
+  freeze: '冻结行列',
+  titleFont: '标题字体',
+  bodyFont: '正文字体',
+  titleColor: '标题颜色',
+  bodyColor: '正文颜色',
+  accentColor: '强调色',
+  defaultBg: '背景',
+  logoText: '标识文字',
   header: '页眉',
   footer: '页脚',
   watermark: '水印',
@@ -171,7 +189,22 @@ export function compile(fmt: string, values: Styles, steps: unknown): Plan {
         const props = attrs(op.set, 'header footer watermark pageNum bg cols')
         patch(doc.page as unknown as Styles, props)
         preview.push('页面 · ' + describe(props))
-      } else if (tool === 'insert' || tool === 'table') {
+      } else if (tool === 'note' || tool === 'endnote') {
+        const at = Number(op.from),
+          text = string(op.text)
+        check(
+          Number.isInteger(at) &&
+            at > 0 &&
+            at <= blocks.length &&
+            text.trim() &&
+            text.length <= 800 &&
+            !/[\r\n]/.test(text) &&
+            blocks[at - 1].vmerge !== 'continue',
+        )
+        const key = 'a' + crypto.randomUUID().replaceAll('-', '')
+        blocks[at - 1].runs.push({ t: '\ufffc', paper: JSON.stringify([tool, key, text]) })
+        preview.push('第 ' + at + ' 段' + (tool === 'note' ? '脚注' : '尾注') + ' · ' + text)
+      } else if (tool === 'insert' || tool === 'table' || tool === 'equation' || tool === 'toc') {
         const after = Number(op.after)
         check(
           Number.isInteger(after) &&
@@ -180,6 +213,18 @@ export function compile(fmt: string, values: Styles, steps: unknown): Plan {
             (!blocks[after]?.cell || String(blocks[after].cell).startsWith('1/')),
         )
         const list = extra.get(after) || []
+        if (tool === 'equation' || tool === 'toc') {
+          const atom: Styles = { t: '\ufffc' }
+          if (tool === 'equation') atom.math = parseMath(string(op.text))
+          else atom.paper = JSON.stringify(['toc', '3', 'dots', '1', '1'])
+          list.push({ runs: [atom] })
+          extra.set(after, list)
+          preview.push(
+            (after ? '第 ' + after + ' 段后' : '文首') +
+              (tool === 'toc' ? '插入目录' : '插入公式 · ' + op.text),
+          )
+          continue
+        }
         if (tool === 'insert') {
           check(Array.isArray(op.lines))
           for (const t of op.lines)
@@ -250,7 +295,59 @@ export function compile(fmt: string, values: Styles, steps: unknown): Plan {
         )
       }
     } else if (fmt === 'xlsx') {
-      if (tool === 'write') {
+      if (tool === 'freeze' || tool === 'chart') {
+        const sheet = string(op.sheet || 's1')
+        check(
+          /^s[1-9]\d?$/.test(sheet) &&
+            JSON.parse(values.sheets || '[{"id":"s1"}]').some((item: { id: string }) => item.id === sheet),
+          '工作表不存在',
+        )
+        if (tool === 'freeze') {
+          const rows = Number(op.rows || 0),
+            cols = Number(op.cols || 0)
+          check(
+            Number.isInteger(rows) &&
+              rows >= 0 &&
+              rows <= 99 &&
+              Number.isInteger(cols) &&
+              cols >= 0 &&
+              cols <= 25,
+          )
+          write((sheet === 's1' ? '' : sheet + '!') + 'freeze', rows || cols ? rows + ',' + cols : '')
+        } else {
+          const range = string(op.range),
+            type = string(op.type),
+            title = string(op.title || '')
+          check(
+            range.split(':').length === 2 &&
+              range.split(':').every((c) => cell.test(c) && !c.includes('!')) &&
+              ['bar', 'line', 'pie'].includes(type) &&
+              title.length <= 80,
+          )
+          const charts = JSON.parse(draft.charts || '[]')
+          check(charts.length < 8, '已有 8 张图表')
+          charts.push({
+            id: crypto.randomUUID().replaceAll('-', ''),
+            sheet,
+            range,
+            type,
+            title,
+            x: 60,
+            y: 60,
+            w: 400,
+            h: 260,
+          })
+          write('charts', JSON.stringify(charts))
+          preview[preview.length - 1] =
+            sheet +
+            ' · ' +
+            range +
+            ' 新增' +
+            ({ bar: '柱状图', line: '折线图', pie: '饼图' } as Styles)[type] +
+            ' ' +
+            title
+        }
+      } else if (tool === 'write') {
         check(op.values && typeof op.values === 'object')
         for (const [k, v] of Object.entries(op.values)) {
           check(cell.test(k))
@@ -268,7 +365,12 @@ export function compile(fmt: string, values: Styles, steps: unknown): Plan {
     } else {
       check(fmt === 'pptx')
       const count = Number(draft.slides || 1)
-      if (tool === 'deck') {
+      if (tool === 'master') {
+        const props = attrs(op.set, 'titleFont bodyFont titleColor bodyColor accentColor defaultBg logoText')
+        const before = changes.length
+        write('master', JSON.stringify({ ...JSON.parse(draft.master || '{}'), ...props }))
+        if (changes.length > before) preview[preview.length - 1] = '幻灯片母版 · ' + describe(props)
+      } else if (tool === 'deck') {
         for (const [k, v] of Object.entries(attrs(op.set, 'theme footer'))) write(k, v)
       } else if (tool === 'order') {
         check(
@@ -299,6 +401,7 @@ export function compile(fmt: string, values: Styles, steps: unknown): Plan {
   if (doc) {
     doc.blocks = [...(extra.get(0) || []), ...doc.blocks.flatMap((b, i) => [b, ...(extra.get(i + 1) || [])])]
     const rich = encodeModel(doc)
+    check(rich.length <= 440000 && plain(doc).length <= 50000, '修改后超过文档容量，请分批精简内容')
     check(rich !== encodeModel(model(values)), '没有匹配的内容或格式已相同')
     return { preview, changes: [{ target: 'body', value: plain(doc) }], rich }
   }
