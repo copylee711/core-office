@@ -35,6 +35,19 @@ const pos = computed(() => {
 const flip = computed(() => parseFloat(pos.value.left) + 252 + 210 > window.innerWidth)
 const hasIcons = computed(() => props.items.some((i) => !('divider' in i) && (i.icon || i.active)))
 
+// Position long contextual lists from their measured size, including separators.
+const vFitSubmenu = {
+  mounted(el: HTMLElement) {
+    el.style.maxHeight = 'calc(100vh - 16px)'
+    el.style.overflowY = 'auto'
+    const box = el.getBoundingClientRect()
+    const clamp = (start: number, end: number, extent: number) =>
+      Math.max(8 - start, Math.min(0, extent - 8 - end))
+    el.style.translate = clamp(box.left, box.right, window.innerWidth) + 'px ' +
+      clamp(box.top, box.bottom, window.innerHeight) + 'px'
+  },
+}
+
 function activate(item: Exclude<MenuItem, { divider: true }>, i: number) {
   if (item.disabled) return
   if (item.children) {
@@ -106,7 +119,7 @@ onBeforeUnmount(() => {
           <kbd v-if="item.shortcut">{{ item.shortcut }}</kbd>
           <span v-if="item.children" class="ctx-arrow-wrap"><ChevronRight class="ctx-arrow" /></span>
         </button>
-        <div v-if="item.children && openSub === i" class="ctx-sub" :class="{ flip }" role="menu">
+        <div v-if="item.children && openSub === i" v-fit-submenu class="ctx-sub" :class="{ flip }" role="menu">
           <template v-for="(sub, j) in item.children" :key="j">
             <hr v-if="'divider' in sub" />
             <div v-else class="ctx-row">
