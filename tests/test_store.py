@@ -594,3 +594,15 @@ def test_excel_dv_charts_names_and_ppt_table_master_validation(tmp_path):
         apply("pptx", kind="set", target="master", value=json.dumps({"titleColor": "javascript:alert(1)"}))
     assert store.verify("xlsx") == 3
     assert store.verify("pptx") == 2
+
+
+def test_agent_requires_fresh_document(book):
+    op(book, value="one")
+    op(book, "edit", base=1, value="one two")
+    with pytest.raises(Problem, match="重新生成"):
+        op(book, op="agent-expired", base=1, value="zero one")
+    assert read(book)["state"]["values"]["body"] == "one two"
+    assert op(book, op="agent-fresh", base=2, value="zero one two") == 3
+    assert op(book, op="agent-fresh", base=2, value="zero one two") == 3
+    op(book, kind="undo", ref=3)
+    assert read(book)["state"]["values"]["body"] == "one two"

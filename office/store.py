@@ -742,6 +742,8 @@ class Store:
                 check(word.text_of(model) == text, "文字与结构不一致")
                 return model
 
+            if c.op.startswith("agent-") and target == "body":
+                check(c.base == rev.get("body", 0), "文档已变化，请重新生成方案")
             if c.rich or c.source:
                 check(
                     fmt == "docx"
