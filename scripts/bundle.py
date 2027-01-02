@@ -27,6 +27,7 @@ names = [
     "src/AccountAssistant.vue",
     "src/documentAgent.ts",
     "src/App.vue",
+    "src/OfficeBadge.vue",
     "src/Word.vue",
     "src/paper.ts",
     "src/PaperTools.vue",

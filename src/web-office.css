@@ -73,9 +73,6 @@
     stroke-width: 3;
   }
   .bar .app-symbol {
-    background: linear-gradient(140deg, color-mix(in srgb, var(--theme), white 32%), var(--theme));
-    border-radius: 5px;
-    padding: 3px;
     width: 23px;
     height: 23px;
     color: white;
@@ -2131,18 +2128,6 @@ main.reading-view .rail {
 .app-tile svg {
   width: 28px;
   height: 28px;
-  padding: 5px;
-  border-radius: 7px;
-  color: #fff;
-}
-.app-tile.tile-word svg {
-  background: #185abd;
-}
-.app-tile.tile-excel svg {
-  background: #147748;
-}
-.app-tile.tile-ppt svg {
-  background: #b64729;
 }
 .app-launcher-pop > button {
   display: flex;

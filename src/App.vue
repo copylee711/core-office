@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OfficeBadge from './OfficeBadge.vue'
 import AccountAssistant from "./AccountAssistant.vue"
 import CloudDraft from "./CloudDraft.vue"
 import {positions as numberPositions} from "./pageNumbers"
@@ -2880,9 +2881,9 @@ const rightRailButtons = computed(() =>
           <button aria-label="关闭应用启动器" @click="appLauncherOpen = false"><X /></button>
         </div>
         <div class="launcher-grid">
-          <a href="/office/docx" class="app-tile tile-word"><FileText /><span>文字 Word</span></a>
-          <a href="/office/xlsx" class="app-tile tile-excel"><Table2 /><span>表格 Excel</span></a>
-          <a href="/office/pptx" class="app-tile tile-ppt"><Presentation /><span>演示 PPT</span></a>
+          <a href="/office/docx" class="app-tile tile-word"><OfficeBadge letter="W" /><span>文字 Word</span></a>
+          <a href="/office/xlsx" class="app-tile tile-excel"><OfficeBadge letter="X" /><span>表格 Excel</span></a>
+          <a href="/office/pptx" class="app-tile tile-ppt"><OfficeBadge letter="P" /><span>演示 PPT</span></a>
         </div>
         <hr />
         <button v-if="team !== 'demo'" role="menuitem" @click="((appLauncherOpen = false), action('团队'))">
@@ -2892,7 +2893,7 @@ const rightRailButtons = computed(() =>
           <FileDown />打开文件菜单…
         </button>
       </div>
-      <component :is="sheet ? Table2 : ppt ? Presentation : FileText" class="app-symbol" />
+      <OfficeBadge :letter="sheet ? 'X' : ppt ? 'P' : 'W'" class="app-symbol" />
       <button class="filename" title="重命名" :disabled="readonly" @click="rename">
         {{ get('name') || 'Untitled' }}
       </button>
